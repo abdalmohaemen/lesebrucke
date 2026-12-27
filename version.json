@@ -1,8 +1,8 @@
 {
-  "version": "14.1.1",
-  "shortVersion": "V14.1.1",
-  "buildDate": "2026-12-27",
+  "version": "14.2.0",
+  "shortVersion": "V14.2",
+  "buildDate": "2026-12-28",
   "channel": "github-pages-pwa",
-  "assetsHash": "0af2ccdc0236b2f8",
-  "notesAr": "إغلاق الخطأ القاتل P0 في audio-reader.js، إصلاح عرض التلميحات في الاسترجاع العكسي التكيّفي، وتطبيق البنية المعمارية المحصّنة: عزل الإقلاع الآمن (safeInit)، تعميم LBUtils وcommitMutation ومدير النوافذ التلقائي، وبوابة الفحص الآلي scripts/qa_check.py داخل GitHub Actions."
+  "assetsHash": "81c1b3d8537b2e45",
+  "notesAr": "استوديو الاستماع الأعمى (Blindfold Listening) مع كشف الجملة الحالية بضغطة وإعادتها وتقرير نسبة الفهم السماعي ومراجعة الجمل المكشوفة فقط، وإعادة هندسة شاملة لمشغّل الصوت السفلي بثبات أعلى وشريط تمرير باللمس."
 }

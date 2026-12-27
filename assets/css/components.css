@@ -3676,3 +3676,456 @@ body.kb-open .side-dot-shell {
   background: var(--bg-elevated);
   border: 1px solid var(--border-subtle);
 }
+
+
+/* =========================================================
+   V14.2 STUDIO AUDIO DOCK & BLINDFOLD LISTENING STAGE
+   ========================================================= */
+.audio-dock-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.audio-source-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  flex-shrink: 0;
+}
+
+.audio-blindfold-pill {
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 11.4px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.audio-blindfold-pill:hover {
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+}
+
+.audio-blindfold-pill.active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 12px var(--accent-glow);
+}
+
+.audio-scrubber-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin-bottom: 10px;
+}
+
+.audio-time-label {
+  font-size: 10.8px;
+  font-weight: 700;
+  color: var(--text-muted);
+  min-width: 34px;
+  text-align: center;
+  flex-shrink: 0;
+}
+
+.audio-scrubber-hit {
+  position: relative;
+  flex: 1;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.audio-scrubber-hit .audio-progress-track {
+  width: 100%;
+  height: 5px;
+  margin: 0;
+  background: var(--bg-elevated);
+  border-radius: 999px;
+  overflow: hidden;
+  transition: height 0.14s ease;
+}
+
+.audio-scrubber-hit:hover .audio-progress-track,
+.audio-scrubber-hit.is-scrubbing .audio-progress-track {
+  height: 7px;
+}
+
+.audio-progress-thumb {
+  position: absolute;
+  top: 50%;
+  inset-inline-start: 0%;
+  width: 13px;
+  height: 13px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--bg-card);
+  box-shadow: 0 2px 8px var(--accent-glow);
+  transform: translate(50%, -50%);
+  pointer-events: none;
+  transition: transform 0.12s ease;
+}
+
+.audio-scrubber-hit.is-scrubbing .audio-progress-thumb {
+  transform: translate(50%, -50%) scale(1.28);
+}
+
+.audio-dock-controls {
+  display: grid;
+  grid-template-columns: 1fr auto 1fr;
+  align-items: center;
+  gap: 8px;
+}
+
+.audio-dock-controls > .audio-utils:first-child {
+  justify-content: flex-start;
+}
+
+.audio-dock-controls > .audio-utils:last-child {
+  justify-content: flex-end;
+}
+
+.audio-dock-controls .audio-btn.primary {
+  width: 46px;
+  height: 46px;
+}
+
+/* Blindfold Listening Studio UI */
+.ctrl-chip.active-blindfold {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 4px 12px var(--accent-glow);
+}
+
+.blindfold-stage {
+  display: none;
+}
+
+body.blindfold-listening .blindfold-stage {
+  display: block;
+  animation: fadeSlide 0.24s var(--ease-spring);
+}
+
+body.blindfold-listening #readerTextContainer,
+body.blindfold-listening .reader-hint-bar,
+body.blindfold-listening .gender-legend-bar,
+body.blindfold-listening .cloze-bar,
+body.blindfold-listening .sentence-mode-banner,
+body.blindfold-listening #storyExercisesShell,
+body.blindfold-listening #writingLabShell {
+  display: none !important;
+}
+
+.bf-studio-card {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 6px 2px 4px;
+}
+
+.bf-studio-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.bf-eyebrow {
+  font-size: 11.4px;
+  font-weight: 800;
+  color: var(--accent);
+  margin-bottom: 3px;
+}
+
+.bf-story-ar {
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.bf-top-badges {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex-shrink: 0;
+}
+
+.bf-pill-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 11.6px;
+  font-weight: 800;
+  color: var(--text-secondary);
+}
+
+.bf-pill-badge.is-score {
+  background: var(--success-soft);
+  border-color: var(--success-border);
+  color: var(--success);
+}
+
+.bf-review-mode-pill {
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--info);
+  font-size: 12px;
+  font-weight: 800;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bf-hidden-focus {
+  min-height: 175px;
+  border-radius: 18px;
+  background: linear-gradient(155deg, var(--bg-elevated) 0%, rgba(225, 29, 72, 0.06) 100%);
+  border: 1px dashed var(--border-strong);
+  padding: 26px 18px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 11px;
+}
+
+.bf-wave {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+}
+
+.bf-wave span {
+  width: 5px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--text-muted);
+  opacity: 0.45;
+  transition: height 0.2s ease, background 0.2s ease;
+}
+
+.bf-wave.is-playing span {
+  background: var(--accent);
+  opacity: 1;
+  animation: bfWaveBounce 1.05s ease-in-out infinite;
+}
+
+.bf-wave.is-breath span {
+  background: var(--warning);
+  opacity: 0.9;
+  height: 14px;
+  animation: bfWaveBounce 1.6s ease-in-out infinite;
+}
+
+.bf-wave span:nth-child(2) { animation-delay: 0.14s; }
+.bf-wave span:nth-child(3) { animation-delay: 0.28s; }
+.bf-wave span:nth-child(4) { animation-delay: 0.42s; }
+.bf-wave span:nth-child(5) { animation-delay: 0.56s; }
+
+@keyframes bfWaveBounce {
+  0%, 100% { height: 9px; }
+  50% { height: 32px; }
+}
+
+.bf-focus-caption {
+  font-size: 15px;
+  font-weight: 800;
+  color: var(--text-primary);
+}
+
+.bf-focus-hint {
+  font-size: 12.2px;
+  color: var(--text-secondary);
+  max-width: 420px;
+  line-height: 1.6;
+}
+
+.bf-revealed-card {
+  min-height: 175px;
+  border-radius: 18px;
+  background: var(--bg-elevated);
+  border: 1.5px solid var(--accent-border);
+  padding: 18px 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  animation: popIn 0.2s ease;
+}
+
+.bf-revealed-meta {
+  font-size: 11.2px;
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.bf-sentence-de {
+  text-align: left;
+  font-family: var(--font-de);
+  font-size: clamp(19px, 4.4vw, 24px);
+  font-weight: 700;
+  line-height: 1.72;
+  color: var(--text-primary);
+}
+
+.bf-w {
+  border-radius: 6px;
+  padding: 1px 2px;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.bf-w.bf-w-active {
+  background: var(--accent);
+  color: #fff;
+  padding: 1px 5px;
+}
+
+.bf-sentence-ar {
+  font-size: 14px;
+  color: var(--text-secondary);
+  padding-top: 9px;
+  border-top: 1px solid var(--border-subtle);
+  line-height: 1.65;
+}
+
+.bf-ar-toggle-btn {
+  align-self: flex-start;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-strong);
+  color: var(--info);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.bf-action-row {
+  display: flex;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+
+.bf-main-btn {
+  flex: 1;
+  min-width: 145px;
+  padding: 12px 14px;
+  border-radius: 14px;
+  font-size: 13.8px;
+  font-weight: 800;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border: 1px solid var(--border-strong);
+  transition: all 0.16s ease;
+}
+
+.bf-main-btn.is-peek {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 6px 18px var(--accent-glow);
+}
+
+.bf-main-btn.is-revealed {
+  background: var(--bg-elevated);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.bf-main-btn.is-replay {
+  background: var(--bg-elevated);
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+
+.bf-main-btn.is-replay:hover {
+  border-color: var(--info-border);
+  color: var(--info);
+}
+
+.bf-studio-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-top: 8px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.bf-link-btn {
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 11.8px;
+  font-weight: 700;
+}
+
+.bf-link-btn.is-exit {
+  border-color: var(--info-border);
+  color: var(--info);
+}
+
+.bf-summary-head {
+  text-align: center;
+  padding: 8px 4px;
+}
+
+.bf-peek-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  text-align: right;
+}
+
+.bf-peek-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 11px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 440px) {
+  .audio-dock-controls .audio-btn.primary {
+    width: 43px;
+    height: 43px;
+  }
+  .audio-blindfold-pill {
+    padding: 0 8px;
+    font-size: 11px;
+  }
+}

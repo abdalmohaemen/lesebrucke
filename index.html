@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png" />
-  <title>LeseBrücke V14.1 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
+  <title>LeseBrücke V14.2 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
   <link rel="stylesheet" href="assets/css/theme.css" />
   <link rel="stylesheet" href="assets/css/reader.css" />
   <link rel="stylesheet" href="assets/css/components.css" />
@@ -85,7 +85,7 @@
           <div class="brand-mark">LB</div>
           <div class="brand-text">
             <h1>LeseBrücke</h1>
-            <span class="brand-ver ltr-isolate">V14.1</span>
+            <span class="brand-ver ltr-isolate">V14.2</span>
           </div>
         </div>
       </div>
@@ -212,6 +212,10 @@
               <span>🎧</span>
               <span>استمع</span>
             </button>
+            <button class="ctrl-chip" id="toggleBlindfoldBtn" title="وضع الاستماع الأعمى: إخفاء النص بالكامل وتدريب الأذن مع كشف جملة واحدة بضغطة">
+              <span>🙈</span>
+              <span>أعمى</span>
+            </button>
             <button class="ctrl-chip" id="toggleSimpleModeBtn" title="الوضع البسيط: النص الألماني الصافي والاستماع فقط">
               <span>🍃</span>
               <span>بسيط</span>
@@ -276,6 +280,7 @@
           <button class="btn btn-secondary btn-sm" id="exitSentenceModeBtn" style="padding:4px 10px; font-size:11.8px;">إغلاق</button>
         </div>
 
+        <div class="blindfold-stage" id="blindfoldStage"></div>
         <div class="german-text" id="readerTextContainer" lang="de"></div>
       </article>
 
@@ -696,7 +701,7 @@
     </button>
   </nav>
 
-  <!-- FLAGSHIP INTERACTIVE GERMAN AUDIO PLAYER DOCK (V13.6 — Zero Overlap, Native 3-Tier Layout) -->
+  <!-- STUDIO-GRADE INTERACTIVE GERMAN AUDIO PLAYER DOCK (V14.2 — Precision Scrubber, Blindfold Pill & Symmetrical Transport) -->
   <div class="audio-dock" id="audioPlayerDock" role="region" aria-label="مشغّل القراءة الصوتية التفاعلية">
     <div class="audio-settings-popover" id="audioMirrorPopover">
       <div style="font-size:13px; font-weight:800; color:var(--accent);">🎙️ مرآة النطق للجملة الحالية</div>
@@ -731,30 +736,46 @@
         <span>📜 تمرير تلقائي ناعم مع الكلمة المنطوقة</span>
       </label>
 
-      <button type="button" class="btn btn-secondary btn-sm" id="audioMp3Btn" style="width:100%; justify-content:center;">🎵 إرفاق أو تصدير ملف MP3 يدوياً</button>
+      <button type="button" class="btn btn-secondary btn-sm" id="audioMp3Btn" style="width:100%; justify-content:center;">📎 إرفاق ملف MP3 محلي من الجهاز</button>
     </div>
 
-    <!-- ROW 1: Clean Top Info & Voice Selector + Pinned Close Button -->
+    <!-- ROW 1: Source / Voice Switcher + Sentence Indicator + Blindfold Toggle + Close -->
     <div class="audio-dock-top">
       <div class="audio-dock-top-main">
         <select id="dockNeuralVoiceSelect" class="mp3-voice-select" style="display:none;" title="اختر الصوت الألماني الطبيعي"></select>
-        <button type="button" class="btn btn-info btn-sm" id="mp3DownloadCloudNeuralBtn" style="display:none; padding:4px 10px; font-size:11.5px; border-radius:999px;">⬇️ تحميل صوت HD</button>
-        <span class="audio-progress-pill" id="audioProgressText">جاهز للقراءة</span>
+        <button type="button" class="btn btn-info btn-sm" id="mp3DownloadCloudNeuralBtn" style="display:none; padding:4px 10px; font-size:11.3px; border-radius:999px;">⬇️ تحميل صوت HD</button>
+        <span class="audio-source-pill" id="dockBrowserVoicePill" style="display:none;">🎙️ صوت الجهاز</span>
+        <span class="audio-progress-pill" id="audioProgressText">جاهز</span>
       </div>
-      <button type="button" class="audio-close-btn" id="audioCloseBtn" title="إغلاق المشغّل" aria-label="إغلاق">
-        <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
-      </button>
+      <div class="audio-dock-top-actions">
+        <button type="button" class="audio-blindfold-pill" id="dockBlindfoldBtn" title="تبديل وضع الاستماع الأعمى (إخفاء النص)">🙈 أعمى</button>
+        <button type="button" class="audio-close-btn" id="audioCloseBtn" title="إغلاق المشغّل" aria-label="إغلاق">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
     </div>
 
-    <!-- ROW 2: Interactive Full-Width Progress Scrubber -->
-    <div class="audio-progress-track" id="audioProgressTrack" title="اضغط للانتقال في الصوت">
-      <div class="audio-progress-fill" id="audioProgressFill"></div>
+    <!-- ROW 2: Precision Touch-Draggable Scrubber with Flanking Timestamps -->
+    <div class="audio-scrubber-row">
+      <span class="audio-time-label ltr-isolate num-tab" id="audioTimeCur">00:00</span>
+      <div class="audio-scrubber-hit" id="audioProgressTrack" role="slider" aria-label="موضع الصوت" title="اسحب أو اضغط للانتقال في الصوت">
+        <div class="audio-progress-track">
+          <div class="audio-progress-fill" id="audioProgressFill"></div>
+        </div>
+        <span class="audio-progress-thumb" id="audioProgressThumb"></span>
+      </div>
+      <span class="audio-time-label ltr-isolate num-tab" id="audioTimeDur">--:--</span>
     </div>
 
-    <!-- ROW 3: Clean Spacious Transport + Secondary Controls (Zero Overlap!) -->
+    <!-- ROW 3: Symmetrical Studio Transport Bar -->
     <div class="audio-dock-controls">
+      <div class="audio-utils">
+        <button type="button" class="audio-speed-chip" id="audioSpeedBtn" title="تغيير سرعة القراءة">0.9x</button>
+        <button type="button" class="audio-btn" id="audioRepeatBtn" title="تكرار الجملة (3× / 5× / ∞)" aria-label="تكرار">🔁</button>
+      </div>
+
       <div class="audio-transport">
-        <button type="button" class="audio-btn" id="audioPrevBtn" title="الجملة السابقة" aria-label="السابقة">
+        <button type="button" class="audio-btn" id="audioPrevBtn" title="إعادة الجملة أو الجملة السابقة" aria-label="السابقة">
           <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
         </button>
         <button type="button" class="audio-btn primary" id="audioPlayPauseBtn" title="تشغيل / إيقاف مؤقت" aria-label="تشغيل">
@@ -766,8 +787,6 @@
       </div>
 
       <div class="audio-utils">
-        <button type="button" class="audio-speed-chip" id="audioSpeedBtn" title="تغيير سرعة القراءة">0.9x</button>
-        <button type="button" class="audio-btn" id="audioRepeatBtn" title="تكرار الجملة (3× / 5× / ∞)" aria-label="تكرار">🔁</button>
         <button type="button" class="audio-btn" id="audioMirrorBtn" title="مرآة النطق والترديد" aria-label="مرآة النطق">
           <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
         </button>
@@ -913,7 +932,7 @@
       <div style="background:var(--bg-elevated); border:1px solid var(--success-border); border-radius:13px; padding:11px 13px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <div style="min-width:0; flex:1;">
           <strong style="display:block; font-size:13.2px;">📲 التطبيق والتحديث التلقائي (PWA)</strong>
-          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V14.1.0 • جاهز للعمل أوفلاين</span>
+          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V14.2.0 • جاهز للعمل أوفلاين</span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-success btn-sm" id="settingsInstallPwaBtn" style="display:none;">📲 تثبيت كتطبيق</button>

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LeseBrücke V14.1 — Multi-Voice HD Neural German Studio, Millisecond Karaoke & Cloud Catalog Builder
+LeseBrücke V14.2 — Multi-Voice HD Neural German Studio, Millisecond Karaoke & Cloud Catalog Builder
 Supports Microsoft's ultra-natural Multilingual HD German voices (Florian HD, Seraphina HD)
 alongside Conrad & Katja, with automatic WordBoundary + SentenceBoundary karaoke alignment!
 """
