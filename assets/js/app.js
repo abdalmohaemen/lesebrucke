@@ -209,6 +209,14 @@ window.LBApp = (function () {
         <span class="shelf-count-pill has-items">${sessionsCount} جلسة</span>
       </button>
 
+      <button class="shelf-insights-card" id="shelfOpenCatalogBtn" style="background:linear-gradient(135deg, var(--bg-card) 0%, var(--info-soft) 100%); border-color:var(--info-border); margin-bottom:9px;">
+        <div>
+          <strong style="display:block; font-size:13.8px;">🌐 المكتبة السحابية (Neural MP3)</strong>
+          <small style="font-size:11.2px; color:var(--text-secondary);">حمّل قصص المستودع + الصوت البشري أوفلاين</small>
+        </div>
+        <span class="shelf-count-pill" id="shelfCatalogBadge">🌐</span>
+      </button>
+
       <button class="shelf-insights-card ${activeView === "grammar" ? "active" : ""}" id="shelfOpenGrammarBtn" style="background:linear-gradient(135deg, var(--bg-card) 0%, var(--syntax-soft) 100%); border-color:var(--syntax-border); margin-bottom:9px;">
         <div>
           <strong style="display:block; font-size:13.8px;">📐 موسوعة القواعد الشخصية</strong>
@@ -238,6 +246,14 @@ window.LBApp = (function () {
         `}
     `;
 
+    const shelfCatBtn = body.querySelector("#shelfOpenCatalogBtn");
+    if (shelfCatBtn) {
+      shelfCatBtn.addEventListener("click", () => {
+        closeShelf(true);
+        if (window.LBCatalog) window.LBCatalog.openCatalogModal(true);
+      });
+    }
+    if (window.LBCatalog) window.LBCatalog.updateCatalogBadges();
     body.querySelector("#shelfOpenGrammarBtn").addEventListener("click", () => {
       closeShelf(true);
       switchView("grammar");
@@ -885,6 +901,8 @@ window.LBApp = (function () {
     window.LBHtmlExporter.init();
     window.LBAiSync.init();
     if (window.LBCloudSync) window.LBCloudSync.init();
+    if (window.LBCatalog) window.LBCatalog.init();
+    if (window.LBAiTutor) window.LBAiTutor.init();
     if (window.LBPwa) window.LBPwa.init();
 
     // Navigation & Library Filters
@@ -941,6 +959,8 @@ window.LBApp = (function () {
         if (window.LBScience) window.LBScience.closeBackTransModal(false);
         if (window.LBFlow) { window.LBFlow.closeAutopilotModal(false); window.LBFlow.closeSprintModal(false); }
         if (window.LBCloudSync) window.LBCloudSync.closeCloudModal(false);
+        if (window.LBCatalog) window.LBCatalog.closeCatalogModal(false);
+        if (window.LBAiTutor) window.LBAiTutor.closeTutorConfigModal(false);
       }
     });
 
@@ -1442,6 +1462,8 @@ window.LBApp = (function () {
       window.LBHistory.registerOverlayCloser("sprintModal", () => { if (window.LBFlow) window.LBFlow.closeSprintModal(true); });
       window.LBHistory.registerOverlayCloser("ankiStudy", () => { if (window.LBAnkiStudio) window.LBAnkiStudio.exitStudySession(true); });
       window.LBHistory.registerOverlayCloser("cloudSyncModal", () => { if (window.LBCloudSync) window.LBCloudSync.closeCloudModal(true); });
+      window.LBHistory.registerOverlayCloser("cloudCatalogModal", () => { if (window.LBCatalog) window.LBCatalog.closeCatalogModal(true); });
+      window.LBHistory.registerOverlayCloser("aiTutorModal", () => { if (window.LBAiTutor) window.LBAiTutor.closeTutorConfigModal(true); });
 
       window.LBHistory.init({
         getCurrentView: () => {

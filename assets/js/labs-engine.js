@@ -786,10 +786,12 @@ window.LBLabs = (function () {
       <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between;">
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm" id="saveMicroWritingBtn">💾 حفظ كتابتي</button>
-          <button type="button" class="btn btn-info btn-sm" id="copyWritingForAiBtn">🤖 نسخ كتابتي للتصحيح بالـ AI</button>
+          <button type="button" class="btn btn-success btn-sm" id="aiCorrectWritingBtn">✨ صحّح كتابتي الآن</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="copyWritingForAiBtn">📋 نسخ</button>
         </div>
         <span id="writingSavedMeta" style="font-size:11.5px; color:var(--text-muted);">${saved && saved.updatedAt ? "✓ محفوظة محلياً" : ""}</span>
       </div>
+      <div id="writingAiFeedbackBox" style="margin-top:12px;"></div>
     `;
 
     const ta = shell.querySelector("#microWritingTextarea");
@@ -823,6 +825,46 @@ window.LBLabs = (function () {
       if (window.LBSfx) window.LBSfx.playCorrect();
       window.LBApp.showToast("تم حفظ كتابتك داخل سجل القصة ✍️✓");
     });
+
+    const aiCorrectBtn = shell.querySelector("#aiCorrectWritingBtn");
+    const aiFbBox = shell.querySelector("#writingAiFeedbackBox");
+    if (aiCorrectBtn && aiFbBox) {
+      aiCorrectBtn.addEventListener("click", async () => {
+        const txt = ta.value.trim();
+        if (!txt) { window.LBApp.showToast("اكتب جملة واحدة بالألمانية على الأقل قبل التصحيح."); return; }
+        if (!window.LBAiTutor) return;
+        if (!window.LBAiTutor.isConfigured()) {
+          window.LBAiTutor.openTutorConfigModal();
+          window.LBApp.showToast("أضف مفتاح Gemini API المجاني أولاً لتفعيل التصحيح الفوري ✨");
+          return;
+        }
+
+        const used = updateChips();
+        window.LBStorage.saveWriting(story.id, txt, used);
+        window.LBStorage.incrementDailyQuest("productionActs", 1);
+
+        aiCorrectBtn.disabled = true;
+        const origTxt = aiCorrectBtn.textContent;
+        aiCorrectBtn.textContent = "⏳ جارٍ التصحيح بـ Gemini...";
+        aiFbBox.innerHTML = `<div class="ai-tutor-card" style="text-align:center; padding:16px; color:var(--text-secondary);">🤖 المعلم الذكي يراجع القواعد ويجهّز صياغة B1 طبيعية...</div>`;
+
+        try {
+          const res = await window.LBAiTutor.correctMicroWriting({
+            userText: txt,
+            story,
+            targetWords: targetWords.map((v) => v.wordDe)
+          });
+          aiFbBox.innerHTML = window.LBAiTutor.renderWritingCorrectionHtml(res);
+          window.LBAiTutor.wireSpeakButtons(aiFbBox);
+          if (window.LBSfx) window.LBSfx.playCorrect();
+        } catch (err) {
+          aiFbBox.innerHTML = `<div class="ai-tutor-card" style="border-color:var(--warning-border); color:var(--warning);">⚠️ ${esc(err && err.message ? err.message : "تعذّر التصحيح")}</div>`;
+        } finally {
+          aiCorrectBtn.disabled = false;
+          aiCorrectBtn.textContent = origTxt;
+        }
+      });
+    }
 
     shell.querySelector("#copyWritingForAiBtn").addEventListener("click", async () => {
       const txt = ta.value.trim();

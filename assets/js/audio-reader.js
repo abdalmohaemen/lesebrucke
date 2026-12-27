@@ -10,7 +10,13 @@ window.LBAudioReader = (function () {
   let isOpen = false;
   let isPlaying = false;
   let isPaused = false;
-  let repeatSentence = false;
+  let loopMode = 0; // 0 = off, 3 = 3x Shadowing, 5 = 5x Shadowing, -1 = ∞
+  let loopRepsDone = 0;
+  let loopCompletedSentIdx = -1; // Prevents re-triggering A-B loop during inter-sentence silence!
+  let lastRenderedProgressText = "";
+  let mp3KaraokeRaf = null;
+  let mp3LoopPauseTimer = null;
+  let activeMp3Timings = null; // { sentences: [{idx,startMs,endMs}], words: [{sIdx,wIdx,startMs,endMs}] }
   let currentSentIdx = 0;
   let sentenceQueue = []; // [{ el, pIdx, sIdx, text, words: [{el, start, end, weight}] }]
   let germanVoices = [];
@@ -232,6 +238,8 @@ window.LBAudioReader = (function () {
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
     if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null; }
+    if (mp3KaraokeRaf) { cancelAnimationFrame(mp3KaraokeRaf); mp3KaraokeRaf = null; }
+    if (mp3LoopPauseTimer) { clearTimeout(mp3LoopPauseTimer); mp3LoopPauseTimer = null; }
   }
 
   function updateDockUI() {
@@ -256,7 +264,13 @@ window.LBAudioReader = (function () {
     if (speedReadout) speedReadout.textContent = `${rate.toFixed(2)}x`;
 
     const repBtn = document.getElementById("audioRepeatBtn");
-    if (repBtn) repBtn.classList.toggle("active", repeatSentence);
+    if (repBtn) {
+      repBtn.classList.toggle("active", loopMode !== 0);
+      repBtn.textContent = loopMode === 3 ? "3×" : (loopMode === 5 ? "5×" : (loopMode === -1 ? "∞" : "🔁"));
+      repBtn.title = loopMode === 0
+        ? "تكرار الجملة للترديد (اضغط للتبديل: 3× ← 5× ← ∞)"
+        : `تكرار A-B نشط (${loopMode === -1 ? "لانهائي" : loopMode + " مرات"}) — اضغط لتغيير النمط`;
+    }
 
     const autoScrollCb = document.getElementById("audioAutoScrollCb");
     if (autoScrollCb) autoScrollCb.checked = autoScroll;
@@ -399,12 +413,20 @@ window.LBAudioReader = (function () {
       }
 
       if (!isPlaying || isPaused) return;
-      const nextIdx = repeatSentence ? currentSentIdx : currentSentIdx + 1;
+      let shouldRepeat = false;
+      if (loopMode === -1) {
+        shouldRepeat = true;
+      } else if (loopMode > 0) {
+        loopRepsDone += 1;
+        if (loopRepsDone < loopMode) shouldRepeat = true;
+        else loopRepsDone = 0;
+      }
+      const nextIdx = shouldRepeat ? currentSentIdx : currentSentIdx + 1;
       fallbackTimer = setTimeout(() => {
         if (mySession === playSessionId && isPlaying && !isPaused) {
           speakSentenceAt(nextIdx);
         }
-      }, repeatSentence ? 320 : 180);
+      }, shouldRepeat ? 650 : 180);
     };
 
     utter.onerror = (err) => {
@@ -445,7 +467,12 @@ window.LBAudioReader = (function () {
       try { audioEl.pause(); if (resetIndex) audioEl.currentTime = 0; } catch (e) {}
     }
     clearVisualHighlights();
-    if (resetIndex) currentSentIdx = 0;
+    if (resetIndex) {
+      currentSentIdx = 0;
+      loopRepsDone = 0;
+      loopCompletedSentIdx = -1;
+    }
+    lastRenderedProgressText = "";
     updateDockUI();
   }
 
@@ -458,9 +485,11 @@ window.LBAudioReader = (function () {
       } else {
         isOpen = true;
         audioEl.playbackRate = rate;
+        if (!sentenceQueue.length) buildSentenceQueue();
         audioEl.play().then(() => {
           isPlaying = true;
           isPaused = false;
+          startMp3KaraokeLoop();
           updateDockUI();
         }).catch(() => window.LBApp.showToast("تعذّر تشغيل ملف الـ MP3."));
       }
@@ -494,7 +523,8 @@ window.LBAudioReader = (function () {
     refreshVoices();
     updateDockUI();
     if (startAutoPlay && !isPlaying) {
-      speakSentenceAt(currentSentIdx);
+      if (usingAttachedMp3 && activeMp3Url) togglePlayPause();
+      else speakSentenceAt(currentSentIdx);
     }
   }
 
@@ -511,20 +541,53 @@ window.LBAudioReader = (function () {
     else openDock(true);
   }
 
+  function seekNeuralMp3ToSentence(qIdx, autoPlay = true) {
+    if (!audioEl || !activeMp3Url || !activeMp3Timings || !Array.isArray(activeMp3Timings.sentences)) return false;
+    const sMeta = activeMp3Timings.sentences[qIdx];
+    if (!sMeta) return false;
+    stopTimers();
+    currentSentIdx = qIdx;
+    loopRepsDone = 0;
+    loopCompletedSentIdx = -1;
+    audioEl.currentTime = Math.max(0, (sMeta.startMs || 0) / 1000);
+    audioEl.playbackRate = rate;
+    if (sentenceQueue[qIdx]) {
+      highlightSentence(sentenceQueue[qIdx].el);
+      if (sentenceQueue[qIdx].words && sentenceQueue[qIdx].words[0]) {
+        highlightWord(sentenceQueue[qIdx].words[0].el, true);
+      }
+    }
+    if (autoPlay) {
+      audioEl.play().then(() => {
+        isPlaying = true;
+        isPaused = false;
+        startMp3KaraokeLoop();
+        updateDockUI();
+      }).catch(() => {});
+    } else {
+      updateDockUI();
+    }
+    return true;
+  }
+
   function startFromParagraph(pIdx) {
     isOpen = true;
     buildSentenceQueue();
     refreshVoices();
-    const targetIdx = sentenceQueue.findIndex((s) => s.pIdx === pIdx);
-    speakSentenceAt(targetIdx >= 0 ? targetIdx : 0);
+    const targetIdx = Math.max(0, sentenceQueue.findIndex((s) => s.pIdx === pIdx));
+    loopRepsDone = 0;
+    if (usingAttachedMp3 && seekNeuralMp3ToSentence(targetIdx, true)) return;
+    speakSentenceAt(targetIdx);
   }
 
   function startFromSentence(pIdx, sIdx) {
     isOpen = true;
     buildSentenceQueue();
     refreshVoices();
-    const targetIdx = sentenceQueue.findIndex((s) => s.pIdx === pIdx && s.sIdx === sIdx);
-    speakSentenceAt(targetIdx >= 0 ? targetIdx : 0);
+    const targetIdx = Math.max(0, sentenceQueue.findIndex((s) => s.pIdx === pIdx && s.sIdx === sIdx));
+    loopRepsDone = 0;
+    if (usingAttachedMp3 && seekNeuralMp3ToSentence(targetIdx, true)) return;
+    speakSentenceAt(targetIdx);
   }
 
   function setSpeed(newRate) {
@@ -571,26 +634,42 @@ window.LBAudioReader = (function () {
 
     document.getElementById("audioPlayPauseBtn").addEventListener("click", togglePlayPause);
     document.getElementById("audioPrevBtn").addEventListener("click", () => {
+      if (!sentenceQueue.length) buildSentenceQueue();
+      loopRepsDone = 0;
+      loopCompletedSentIdx = -1;
       if (usingAttachedMp3 && audioEl) {
+        if (activeMp3Timings && seekNeuralMp3ToSentence(Math.max(0, currentSentIdx - 1), isPlaying && !isPaused)) return;
         audioEl.currentTime = Math.max(0, (audioEl.currentTime || 0) - 5);
         return;
       }
-      if (!sentenceQueue.length) buildSentenceQueue();
       speakSentenceAt(Math.max(0, currentSentIdx - 1));
     });
     document.getElementById("audioNextBtn").addEventListener("click", () => {
+      if (!sentenceQueue.length) buildSentenceQueue();
+      loopRepsDone = 0;
+      loopCompletedSentIdx = -1;
       if (usingAttachedMp3 && audioEl) {
+        if (activeMp3Timings && seekNeuralMp3ToSentence(Math.min(sentenceQueue.length - 1, currentSentIdx + 1), isPlaying && !isPaused)) return;
         audioEl.currentTime = Math.min(audioEl.duration || 9999, (audioEl.currentTime || 0) + 5);
         return;
       }
-      if (!sentenceQueue.length) buildSentenceQueue();
       speakSentenceAt(Math.min(sentenceQueue.length - 1, currentSentIdx + 1));
     });
     document.getElementById("audioSpeedBtn").addEventListener("click", cycleSpeed);
     document.getElementById("audioRepeatBtn").addEventListener("click", () => {
-      repeatSentence = !repeatSentence;
+      const cycle = [0, 3, 5, -1];
+      const nextPos = (cycle.indexOf(loopMode) + 1) % cycle.length;
+      loopMode = cycle[nextPos];
+      loopRepsDone = 0;
+      loopCompletedSentIdx = -1;
       updateDockUI();
-      window.LBApp.showToast(repeatSentence ? "تكرار الجملة الحالية للتدريب (Shadowing) 🔁" : "تم إلغاء تكرار الجملة");
+      const labels = {
+        0: "تم إيقاف تكرار الجملة (A-B Loop)",
+        3: "🔁 تكرار الجملة الحالية 3 مرات للترديد (Shadowing 3×)",
+        5: "🔁 تكرار الجملة الحالية 5 مرات لإتقان النطق (Shadowing 5×)",
+        "-1": "🔁 تكرار لانهائي للجملة الحالية (∞ Shadowing)"
+      };
+      window.LBApp.showToast(labels[String(loopMode)]);
     });
     document.getElementById("audioCloseBtn").addEventListener("click", closeDock);
 
@@ -703,6 +782,18 @@ window.LBAudioReader = (function () {
       });
     }
 
+    const dlNeuralBtn = document.getElementById("mp3DownloadCloudNeuralBtn");
+    if (dlNeuralBtn) {
+      dlNeuralBtn.addEventListener("click", async () => {
+        const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+        if (!story || !window.LBCatalog) return;
+        dlNeuralBtn.disabled = true;
+        dlNeuralBtn.textContent = "⏳ جارٍ التحميل...";
+        await window.LBCatalog.downloadNeuralAudioForStoryId(story.id);
+        dlNeuralBtn.disabled = false;
+        dlNeuralBtn.textContent = "⬇️ تحميل Neural MP3";
+      });
+    }
     const delMp3Btn = document.getElementById("mp3DeleteAttachedBtn");
     if (delMp3Btn) {
       delMp3Btn.addEventListener("click", async () => {
@@ -858,7 +949,7 @@ window.LBAudioReader = (function () {
     });
   }
 
-  async function saveStoryMp3ToDb(storyId, blob, fileName) {
+  async function saveStoryMp3ToDb(storyId, blob, fileName, timingsObj = null, metaExtra = {}) {
     const db = await openAudioDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(AUDIO_STORE, "readwrite");
@@ -867,11 +958,28 @@ window.LBAudioReader = (function () {
         blob,
         fileName: fileName || `${storyId}.mp3`,
         sizeBytes: blob.size || 0,
+        timings: timingsObj || null,
+        voice: (metaExtra && metaExtra.voice) || (timingsObj && timingsObj.voice) || "",
+        source: (metaExtra && metaExtra.source) || "attached",
         updatedAt: Date.now()
       });
       tx.oncomplete = () => resolve(true);
       tx.onerror = () => reject(tx.error);
     });
+  }
+
+  async function listStoredAudioIds() {
+    try {
+      const db = await openAudioDb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(AUDIO_STORE, "readonly");
+        const req = tx.objectStore(AUDIO_STORE).getAllKeys();
+        req.onsuccess = () => resolve(Array.isArray(req.result) ? req.result : []);
+        req.onerror = () => resolve([]);
+      });
+    } catch (e) {
+      return [];
+    }
   }
 
   async function loadStoryMp3FromDb(storyId) {
@@ -912,22 +1020,155 @@ window.LBAudioReader = (function () {
       const dur = audioEl.duration || 0;
       const fill = document.getElementById("audioProgressFill");
       if (fill && dur > 0) fill.style.width = `${Math.min(100, (cur / dur) * 100)}%`;
-      const counter = document.getElementById("audioProgressText");
-      if (counter) counter.textContent = `MP3 • ${fmtSec(cur)} / ${dur ? fmtSec(dur) : "--:--"}`;
+      // Prevent flicker: when Neural Karaoke timings are active, startMp3KaraokeLoop owns #audioProgressText!
+      const hasTimings = !!(activeMp3Timings && Array.isArray(activeMp3Timings.sentences) && activeMp3Timings.sentences.length);
+      if (!hasTimings) {
+        const counter = document.getElementById("audioProgressText");
+        if (counter) counter.textContent = `MP3 • ${fmtSec(cur)} / ${dur ? fmtSec(dur) : "--:--"}`;
+      }
     });
     audioEl.addEventListener("ended", () => {
       if (!usingAttachedMp3) return;
-      if (repeatSentence) {
+      if (mp3KaraokeRaf) { cancelAnimationFrame(mp3KaraokeRaf); mp3KaraokeRaf = null; }
+
+      // Handle A-B Loop cleanly on the LAST sentence of Neural MP3 (where audio ends right at curBound.endMs!)
+      const sents = (activeMp3Timings && Array.isArray(activeMp3Timings.sentences)) ? activeMp3Timings.sentences : null;
+      if (loopMode !== 0 && sents && sents[currentSentIdx] && loopCompletedSentIdx !== currentSentIdx) {
+        let repeatLast = false;
+        if (loopMode === -1) {
+          repeatLast = true;
+        } else {
+          loopRepsDone += 1;
+          if (loopRepsDone < loopMode) repeatLast = true;
+          else {
+            loopCompletedSentIdx = currentSentIdx;
+            loopRepsDone = 0;
+          }
+        }
+        if (repeatLast) {
+          const loopIdx = currentSentIdx;
+          mp3LoopPauseTimer = setTimeout(() => {
+            if (!usingAttachedMp3 || !isPlaying || isPaused || !audioEl) return;
+            audioEl.currentTime = Math.max(0, (sents[loopIdx].startMs || 0) / 1000);
+            audioEl.play().then(() => startMp3KaraokeLoop()).catch(() => {});
+          }, 650);
+          return;
+        }
+      }
+
+      if (loopMode !== 0 && !sents) {
         audioEl.currentTime = 0;
         audioEl.play().catch(() => {});
         return;
       }
+
+      clearVisualHighlights();
       isPlaying = false;
       isPaused = false;
+      currentSentIdx = 0;
+      loopRepsDone = 0;
+      loopCompletedSentIdx = -1;
+      lastRenderedProgressText = "";
       updateDockUI();
-      window.LBApp.showToast("انتهى تشغيل ملف الـ MP3 🎵✓");
+      window.LBApp.showToast("انتهى تشغيل الصوت العصبي للقصة 🎧✓");
     });
     return audioEl;
+  }
+
+  // Millisecond-Exact Neural MP3 Karaoke Tracker + A-B Sentence Loop Shadowing!
+  function startMp3KaraokeLoop() {
+    if (mp3KaraokeRaf) { cancelAnimationFrame(mp3KaraokeRaf); mp3KaraokeRaf = null; }
+    if (!usingAttachedMp3 || !audioEl || !activeMp3Timings) return;
+    if (!sentenceQueue.length) buildSentenceQueue();
+
+    const sents = activeMp3Timings.sentences || [];
+    const words = activeMp3Timings.words || [];
+    if (!sents.length) return;
+
+    function frame() {
+      if (!usingAttachedMp3 || !isPlaying || isPaused || !audioEl || !activeMp3Timings) {
+        mp3KaraokeRaf = null;
+        return;
+      }
+
+      const nowMs = (audioEl.currentTime || 0) * 1000;
+
+      // 1. A-B Sentence Loop Shadowing check (guarded by loopCompletedSentIdx so inter-sentence silence NEVER re-triggers!)
+      if (loopMode !== 0 && sents[currentSentIdx] && loopCompletedSentIdx !== currentSentIdx) {
+        const curBound = sents[currentSentIdx];
+        if (nowMs >= curBound.endMs + 40) {
+          let repeatAgain = false;
+          if (loopMode === -1) {
+            repeatAgain = true;
+          } else {
+            loopRepsDone += 1;
+            if (loopRepsDone < loopMode) {
+              repeatAgain = true;
+            } else {
+              // All finite repetitions complete for this sentence -> allow playback to cross silence into next sentence!
+              loopCompletedSentIdx = currentSentIdx;
+              loopRepsDone = 0;
+            }
+          }
+          if (repeatAgain) {
+            audioEl.pause();
+            if (mp3KaraokeRaf) { cancelAnimationFrame(mp3KaraokeRaf); mp3KaraokeRaf = null; }
+            const loopIdx = currentSentIdx;
+            mp3LoopPauseTimer = setTimeout(() => {
+              if (!usingAttachedMp3 || !isPlaying || isPaused || !audioEl) return;
+              audioEl.currentTime = Math.max(0, (sents[loopIdx].startMs || 0) / 1000);
+              audioEl.play().then(() => startMp3KaraokeLoop()).catch(() => {});
+            }, 650);
+            return;
+          }
+        }
+      }
+
+      // 2. Locate active sentence by millisecond timestamp
+      let sHit = currentSentIdx;
+      for (let i = 0; i < sents.length; i++) {
+        if (nowMs >= sents[i].startMs - 30) sHit = i;
+        else break;
+      }
+      if (sHit !== currentSentIdx && sentenceQueue[sHit]) {
+        currentSentIdx = sHit;
+        loopRepsDone = 0;
+        loopCompletedSentIdx = -1;
+        highlightSentence(sentenceQueue[sHit].el);
+      } else if (!activeSentEl && sentenceQueue[sHit]) {
+        highlightSentence(sentenceQueue[sHit].el);
+      }
+
+      // 3. Locate active word by millisecond timestamp (binary-fast scan)
+      let lo = 0, hi = words.length - 1, wMatch = null;
+      while (lo <= hi) {
+        const mid = (lo + hi) >> 1;
+        if (words[mid].startMs <= nowMs + 25) {
+          wMatch = words[mid];
+          lo = mid + 1;
+        } else {
+          hi = mid - 1;
+        }
+      }
+      if (wMatch && sentenceQueue[wMatch.sIdx] && sentenceQueue[wMatch.sIdx].words[wMatch.wIdx]) {
+        const wEl = sentenceQueue[wMatch.sIdx].words[wMatch.wIdx].el;
+        if (wEl && wEl !== activeWordEl) highlightWord(wEl, false);
+      }
+
+      const counter = document.getElementById("audioProgressText");
+      if (counter) {
+        const repTag = loopMode === -1 ? " • 🔁∞" : (loopMode > 0 ? ` • 🔁${loopRepsDone + 1}/${loopMode}` : "");
+        const nextTxt = `🎧 Neural • ${fmtSec(audioEl.currentTime)} • جملة ${Math.min(currentSentIdx + 1, sents.length)}/${sents.length}${repTag}`;
+        if (nextTxt !== lastRenderedProgressText) {
+          lastRenderedProgressText = nextTxt;
+          counter.textContent = nextTxt;
+        }
+      }
+
+      mp3KaraokeRaf = requestAnimationFrame(frame);
+    }
+
+    mp3KaraokeRaf = requestAnimationFrame(frame);
   }
 
   function fmtSec(s) {
@@ -946,6 +1187,7 @@ window.LBAudioReader = (function () {
       activeMp3Url = null;
     }
     activeMp3Meta = null;
+    activeMp3Timings = null;
     usingAttachedMp3 = false;
     syncMp3BarUI();
   }
@@ -956,15 +1198,34 @@ window.LBAudioReader = (function () {
     const switchBtn = document.getElementById("mp3SwitchSourceBtn");
     if (!bar) return;
 
+    const dlNeuralBtn = document.getElementById("mp3DownloadCloudNeuralBtn");
+    const delBtn = document.getElementById("mp3DeleteAttachedBtn");
+    const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    const catEntry = (story && window.LBCatalog && window.LBCatalog.getCatalogEntry) ? window.LBCatalog.getCatalogEntry(story.id) : null;
+
     if (activeMp3Meta) {
       bar.classList.add("open");
+      const hasK = !!(activeMp3Timings && activeMp3Timings.words && activeMp3Timings.words.length);
       if (nameEl) {
         const kb = Math.round((activeMp3Meta.sizeBytes || 0) / 1024);
-        nameEl.textContent = `🎵 ${activeMp3Meta.fileName} (${kb} KB)`;
+        nameEl.textContent = hasK
+          ? `🎧 Neural MP3 + كاريوكي (${kb} KB)`
+          : `🎵 ${activeMp3Meta.fileName} (${kb} KB)`;
       }
       if (switchBtn) {
-        switchBtn.textContent = usingAttachedMp3 ? "🎙️ التبديل للنطق كلمة بكلمة" : "🎵 تشغيل الـ MP3 المرفق";
+        switchBtn.style.display = "inline-flex";
+        switchBtn.textContent = usingAttachedMp3
+          ? (hasK ? "🎙️ صوت المتصفح" : "🎙️ التبديل للنطق التفاعلي")
+          : (hasK ? "🎧 تشغيل Neural" : "🎵 تشغيل MP3");
       }
+      if (delBtn) delBtn.style.display = "inline-flex";
+      if (dlNeuralBtn) dlNeuralBtn.style.display = "none";
+    } else if (catEntry && catEntry.hasAudio) {
+      bar.classList.add("open");
+      if (nameEl) nameEl.textContent = `✨ صوت Neural MP3 جاهز في مستودعك (${Math.round((catEntry.audioBytes || 0) / 1024)} KB)`;
+      if (switchBtn) switchBtn.style.display = "none";
+      if (delBtn) delBtn.style.display = "none";
+      if (dlNeuralBtn) dlNeuralBtn.style.display = "inline-flex";
     } else {
       bar.classList.remove("open");
     }
@@ -977,7 +1238,12 @@ window.LBAudioReader = (function () {
     const rec = await loadStoryMp3FromDb(story.id);
     if (rec && rec.blob) {
       activeMp3Url = URL.createObjectURL(rec.blob);
-      activeMp3Meta = { storyId: story.id, fileName: rec.fileName, sizeBytes: rec.sizeBytes };
+      activeMp3Meta = { storyId: story.id, fileName: rec.fileName, sizeBytes: rec.sizeBytes, voice: rec.voice || "" };
+      activeMp3Timings = rec.timings || null;
+      // Auto-select Neural MP3 whenever millisecond karaoke timings are present!
+      if (activeMp3Timings && Array.isArray(activeMp3Timings.words) && activeMp3Timings.words.length > 0) {
+        usingAttachedMp3 = true;
+      }
       const el = ensureHtmlAudioEl();
       el.src = activeMp3Url;
       el.playbackRate = rate;
@@ -1281,6 +1547,10 @@ window.LBAudioReader = (function () {
     init,
     openMp3Modal,
     closeMp3Modal,
+    saveStoryAudioBundle: saveStoryMp3ToDb,
+    listStoredAudioIds,
+    refreshBarUI: syncMp3BarUI,
+    hasActiveTimings: () => !!(activeMp3Timings && activeMp3Timings.words && activeMp3Timings.words.length),
     speakInlineGerman,
     stopInlineGerman,
     isInlinePlaying: () => inlinePlaying,

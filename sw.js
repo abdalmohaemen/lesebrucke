@@ -1,11 +1,11 @@
-/* LeseBrücke V12.4 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
+/* LeseBrücke V13.1 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
    - ALL App Shell files (index.html + CSS + JS) are strictly Cache-First from the SAME active CACHE_VERSION!
    - When a new version is deployed to GitHub Pages, the new SW atomically caches EVERY critical file into the
      new cache version (failing install cleanly if offline/interrupted so broken partial caches NEVER activate),
      then swaps atomically upon user clicking "تحديث الآن ↻" (SKIP_WAITING)!
    - bundle-sources.js (~1MB duplicate) completely eliminated from precache! */
 const CACHE_PREFIX = "lesebruecke-pwa-";
-const CACHE_VERSION = "lesebruecke-pwa-v12.4.0";
+const CACHE_VERSION = "lesebruecke-pwa-v13.1.0";
 
 const CRITICAL_ASSETS = [
   "./",
@@ -36,6 +36,8 @@ const CRITICAL_ASSETS = [
   "./assets/js/html-exporter.js",
   "./assets/js/ai-sync.js",
   "./assets/js/cloud-sync.js",
+  "./assets/js/catalog-manager.js",
+  "./assets/js/ai-tutor.js",
   "./assets/js/pwa-manager.js",
   "./assets/js/app.js"
 ];
@@ -100,18 +102,19 @@ self.addEventListener("fetch", (event) => {
   // NEVER intercept external APIs (GitHub Gist Sync, MP3 TTS servers, Google Translate)
   if (url.origin !== self.location.origin) return;
 
-  // Always network-first (no-store) ONLY for version.json so manual update checks see new GitHub deploys
-  if (url.pathname.endsWith("/version.json") || url.pathname === "/version.json") {
+  // Always network-first (no-store) for version.json AND content/catalog.json so new cloud stories & updates appear immediately!
+  if (url.pathname.endsWith("/version.json") || url.pathname === "/version.json" || url.pathname.endsWith("/content/catalog.json")) {
     event.respondWith(
       fetch(new Request(req, { cache: "no-store" }))
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
-            caches.open(CACHE_VERSION).then((c) => c.put("./version.json", copy));
+            const cacheKey = url.pathname.endsWith("/content/catalog.json") ? "./content/catalog.json" : "./version.json";
+            caches.open(CACHE_VERSION).then((c) => c.put(cacheKey, copy));
           }
           return res;
         })
-        .catch(() => caches.match("./version.json"))
+        .catch(() => caches.match(url.pathname.endsWith("/content/catalog.json") ? "./content/catalog.json" : "./version.json"))
     );
     return;
   }

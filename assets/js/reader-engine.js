@@ -208,7 +208,7 @@ window.LBReader = (function () {
   }
 
   function tokenizePlainFragment(fragment, pIdx, counterObj, lookupSec, customTokSet) {
-    const wordRe = /[A-Za-zÄÖÜäöüß]+(?:-[A-Za-zÄÖÜäöüß]+)*/g;
+    const wordRe = /[A-Za-zÄÖÜäöüßéèêàáâîïôûÉÈÊÀÁÂÎÏÔÛ]+(?:-[A-Za-zÄÖÜäöüßéèêàáâîïôûÉÈÊÀÁÂÎÏÔÛ]+)*/g;
     let out = "";
     let last = 0;
     let m;
@@ -665,7 +665,7 @@ window.LBReader = (function () {
   }
 
   function tokenizeSentenceForInlineAudio(sentenceDe) {
-    const wordRe = /[A-Za-zÄÖÜäöüß]+(?:-[A-Za-zÄÖÜäöüß]+)*/g;
+    const wordRe = /[A-Za-zÄÖÜäöüßéèêàáâîïôûÉÈÊÀÁÂÎÏÔÛ]+(?:-[A-Za-zÄÖÜäöüßéèêàáâîïôûÉÈÊÀÁÂÎÏÔÛ]+)*/g;
     let out = "";
     let last = 0;
     let m;
@@ -794,6 +794,10 @@ window.LBReader = (function () {
 
       ${syntaxDropdownHtml}
       ${miniExHtml}
+      <div class="ai-inline-explain-wrap">
+        <button type="button" class="btn btn-info btn-sm" id="popupAiExplainBtn" style="width:100%;">🤖 لماذا جاءت هكذا؟ (شرح المعلم الذكي للإعراب والتركيب)</button>
+        <div id="popupAiExplainBox" style="display:none; margin-top:8px;"></div>
+      </div>
 
       <div class="sent-nav-row">
         <button class="btn btn-secondary btn-sm" id="sentPrevBtn" ${sIdx <= 0 ? "disabled style='opacity:.4;'" : ""}>→ السابقة</button>
@@ -891,6 +895,13 @@ window.LBReader = (function () {
       });
     }
 
+    if (window.LBAiTutor && window.LBAiTutor.wireInlineExplainTrigger) {
+      window.LBAiTutor.wireInlineExplainTrigger(popup, {
+        kind: "sentence",
+        targetText: sentObj.de,
+        contextSentence: sentObj.de
+      });
+    }
     popup.querySelector("#sentGtBtn").addEventListener("click", () => launchGoogleTranslateExternal(sentObj.de, false));
     const quoteBtn = popup.querySelector("#sentQuoteCardBtn");
     if (quoteBtn) {
@@ -1283,6 +1294,10 @@ window.LBReader = (function () {
         ${entry.sentenceAr ? `<div class="ar">${escapeHtml(entry.sentenceAr)}</div>` : ""}
       </div>
       ${window.LBFlow ? window.LBFlow.renderWortbildungCardHtml(entry.wordDe) : ""}
+      <div class="ai-inline-explain-wrap">
+        <button type="button" class="btn btn-info btn-sm" id="popupAiExplainBtn" style="width:100%;">🤖 لماذا جاءت هكذا في الجملة؟ (شرح فوري)</button>
+        <div id="popupAiExplainBox" style="display:none; margin-top:8px;"></div>
+      </div>
       ${renderMnemonicEditorHtml(entry.uid)}
       ${renderCrossStoryBox(entry.wordDe)}
 
@@ -1312,6 +1327,13 @@ window.LBReader = (function () {
     });
 
     if (window.LBFlow) window.LBFlow.wireWortbildungCard(popup);
+    if (window.LBAiTutor && window.LBAiTutor.wireInlineExplainTrigger) {
+      window.LBAiTutor.wireInlineExplainTrigger(popup, {
+        kind: "word",
+        targetText: entry.wordDe,
+        contextSentence: entry.sentenceDe || entry.wordDe
+      });
+    }
     wireMnemonicEditor(popup, entry.uid);
     wireCrossStoryLinks(popup);
     popup.querySelector("#cnCloseBtn").addEventListener("click", () => closeVocabPopup(false));
@@ -1563,6 +1585,10 @@ window.LBReader = (function () {
           <div class="ar">${escapeHtml(vocab.sentenceAr)}</div>
         </div>
         ${window.LBFlow ? window.LBFlow.renderWortbildungCardHtml(vocab.wordDe) : ""}
+        <div class="ai-inline-explain-wrap">
+          <button type="button" class="btn btn-info btn-sm" id="popupAiExplainBtn" style="width:100%;">🤖 لماذا جاءت هكذا في الجملة؟ (شرح فوري)</button>
+          <div id="popupAiExplainBox" style="display:none; margin-top:8px;"></div>
+        </div>
         ${renderMnemonicEditorHtml(uid)}
         ${renderCrossStoryBox(vocab.wordDe)}
         <div class="popup-footer-actions">
@@ -1587,6 +1613,13 @@ window.LBReader = (function () {
       });
     });
     if (window.LBFlow) window.LBFlow.wireWortbildungCard(popup);
+    if (window.LBAiTutor && window.LBAiTutor.wireInlineExplainTrigger) {
+      window.LBAiTutor.wireInlineExplainTrigger(popup, {
+        kind: "word",
+        targetText: vocab.wordDe,
+        contextSentence: vocab.sentenceDe || vocab.wordDe
+      });
+    }
     wireMnemonicEditor(popup, uid);
     wireCrossStoryLinks(popup);
     const requiz = popup.querySelector("#popupRequizBtn");

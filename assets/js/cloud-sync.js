@@ -117,7 +117,7 @@ window.LBCloudSync = (function () {
     copy.lastUpdatedAt = Math.max(Number(copy.lastUpdatedAt || 0), now);
     return {
       schema: "lesebruecke-cloud-v3",
-      appVersion: "12.4",
+      appVersion: "13.1",
       syncedAt: copy.lastUpdatedAt,
       uploadedAt: now,
       state: copy

@@ -1,4 +1,4 @@
-/* LeseBrücke V12.4 Dual-Mode Standalone Single-File HTML Exporter
+/* LeseBrücke V13.1 Dual-Mode Standalone Single-File HTML Exporter
    - Zero startup bloat: fetches CSS, JS, HTML template & SVG images ON DEMAND at export time (works 100% offline via SW cache!)
    - Infinite Self-Replication: also reads inline data-lb-css styles, data-lb-js scripts, and #lbCleanBodyTpl inside Standalone files!
    - Mode 1 (Personal): Full platform + all stories + all personal progress/vocab/SRS/sessions
@@ -18,7 +18,7 @@ window.LBHtmlExporter = (function () {
   const JS_ORDER = [
     "registry", "history", "storage", "sfx", "insights", "reader", "audio",
     "labs", "openTools", "science", "flow", "quiz", "ankiStudio", "vault",
-    "anki", "pdf", "htmlExport", "aiSync", "cloudSync", "pwaManager", "app"
+    "anki", "pdf", "htmlExport", "aiSync", "cloudSync", "catalogManager", "aiTutor", "pwaManager", "app"
   ];
 
   const JS_PATHS = {
@@ -41,6 +41,8 @@ window.LBHtmlExporter = (function () {
     htmlExport: "./assets/js/html-exporter.js",
     aiSync: "./assets/js/ai-sync.js",
     cloudSync: "./assets/js/cloud-sync.js",
+    catalogManager: "./assets/js/catalog-manager.js",
+    aiTutor: "./assets/js/ai-tutor.js",
     pwaManager: "./assets/js/pwa-manager.js",
     app: "./assets/js/app.js"
   };
@@ -186,8 +188,8 @@ window.LBHtmlExporter = (function () {
       : "";
 
     const pageTitle = includeUserState
-      ? "LeseBrücke V12.4 — نسختي الشخصية الأوفلاين"
-      : "LeseBrücke V12.4 — منصة تعلم الألمانية الأوفلاين";
+      ? "LeseBrücke V13.1 — نسختي الشخصية الأوفلاين"
+      : "LeseBrücke V13.1 — منصة تعلم الألمانية الأوفلاين";
 
     return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">

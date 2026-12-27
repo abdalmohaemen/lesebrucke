@@ -1,0 +1,48 @@
+{
+  "schema": "lesebruecke-catalog-v1",
+  "generatedAt": "2026-12-27T07:56:31Z",
+  "defaultVoice": "de-DE-KatjaNeural",
+  "count": 2,
+  "stories": [
+    {
+      "id": "story-01",
+      "order": 1,
+      "titleDe": "Die Nachricht um Mitternacht",
+      "titleAr": "الرسالة في منتصف الليل",
+      "summaryAr": "في ليلة ممطرة في هايدلبرغ، يلمح لوكاس ضوءاً غريباً على نافذة مقهى مغلق أسفل شقته. رسالة قصيرة على شاشة هاتف مبلل تقوده إلى صباح غير متوقع.",
+      "level": "A2+",
+      "category": "daily",
+      "wordCount": 244,
+      "readingTimeMin": 3,
+      "isBuiltIn": true,
+      "storyUrl": null,
+      "hasAudio": false,
+      "audioUrl": null,
+      "timingsUrl": null,
+      "audioBytes": 0,
+      "durationMs": 0,
+      "voice": "de-DE-KatjaNeural",
+      "textHash": "98e0a5a38ad6841a"
+    },
+    {
+      "id": "story-02",
+      "order": 2,
+      "titleDe": "Das Café ohne Uhren",
+      "titleAr": "المقهى الذي بلا ساعات",
+      "summaryAr": "ميرا تعيش في سباق دائم مع الوقت حتى تكتشف صدفةً مقهىً قديماً في زقاق جانبي، على حائطه إطار نحاسي فارغ، ولا توجد فيه ساعة واحدة.",
+      "level": "A2+ → B1",
+      "category": "reflective",
+      "wordCount": 226,
+      "readingTimeMin": 4,
+      "isBuiltIn": true,
+      "storyUrl": null,
+      "hasAudio": false,
+      "audioUrl": null,
+      "timingsUrl": null,
+      "audioBytes": 0,
+      "durationMs": 0,
+      "voice": "de-DE-KatjaNeural",
+      "textHash": "39e7dc69ea160b3d"
+    }
+  ]
+}
