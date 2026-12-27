@@ -1,8 +1,8 @@
 {
-  "version": "13.2.1",
-  "shortVersion": "V13.2.1",
+  "version": "13.3.0",
+  "shortVersion": "V13.3",
   "buildDate": "2026-12-27",
   "channel": "github-pages-pwa",
-  "assetsHash": "e994a8264fb661b8",
-  "notesAr": "إصلاح جذري لمفتاح Gemini API (دعم تلقائي لمفاتيح AQ. وAIza وتبديل النماذج تلقائياً بلا خطأ 404) + تقوية سكربت توليد صوتيات Neural MP3 بـ 3 محاولات تلقائية."
+  "assetsHash": "25e6976dc79a58a5",
+  "notesAr": "توافق كامل مع مفتاح Google AI Studio الجديد (AQ.) وواجهة Interactions API ونموذج gemini-4-hydrogen بدون خطأ 404."
 }

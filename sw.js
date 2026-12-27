@@ -1,11 +1,11 @@
-/* LeseBrücke V13.2 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
+/* LeseBrücke V13.3 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
    - ALL App Shell files (index.html + CSS + JS) are strictly Cache-First from the SAME active CACHE_VERSION!
    - When a new version is deployed to GitHub Pages, the new SW atomically caches EVERY critical file into the
      new cache version (failing install cleanly if offline/interrupted so broken partial caches NEVER activate),
      then swaps atomically upon user clicking "تحديث الآن ↻" (SKIP_WAITING)!
    - bundle-sources.js (~1MB duplicate) completely eliminated from precache! */
 const CACHE_PREFIX = "lesebruecke-pwa-";
-const CACHE_VERSION = "lesebruecke-pwa-v13.2.1";
+const CACHE_VERSION = "lesebruecke-pwa-v13.3.0";
 
 const CRITICAL_ASSETS = [
   "./",

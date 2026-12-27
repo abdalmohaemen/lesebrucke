@@ -1,20 +1,18 @@
-/* LeseBrücke V13.0 Direct AI Tutor Engine (BYOK — Bring Your Own Free Gemini API Key)
-   - Security Isolation: API key stored STRICTLY locally in `lesebruecke_ai_key_v1` (NEVER included in JSON backups,
-     GitHub Gist Cloud Sync, AI Footprint, or Clean-Share HTML exports!)
-   - Feature 1: Instant Micro-Writing Corrector (Structured JSON: Score/10, Corrected DE, Natural B1 Rewrite,
-     Color-coded Grammar Mistakes with clear Arabic explanations + German TTS!)
-   - Feature 2: Instant "Why is it structured like this?" Grammar Explainer inside Sentence & Word Popups
-     (with session-level cache so re-opening the same sentence costs ZERO extra API calls!) */
+/* LeseBrücke V13.3 Direct AI Tutor Engine (Google AI Studio — Supports BOTH new `AQ.` Interactions API & classic `AIza` keys)
+   - Uses header `x-goog-api-key` cleanly (matching Google AI Studio's official cURL quickstart!)
+   - Supports `POST /v1beta/interactions` (with `gemini-4-hydrogen`) AND `/v1beta/models/...:generateContent` seamlessly
+   - Security Isolation: API key stored STRICTLY locally in `lesebruecke_ai_key_v1` (NEVER exported in JSON backups, Gist Sync, or Clean HTML) */
 window.LBAiTutor = (function () {
   const _NS = window.LB_STORAGE_NAMESPACE ? ("_" + String(window.LB_STORAGE_NAMESPACE).replace(/[^A-Za-z0-9_-]/g, "")) : "";
   const KEY_STORAGE = "lesebruecke_ai_key_v1" + _NS;
-  const GEMINI_API_BASE = "https://generativelanguage.googleapis.com/v1beta/models";
+  const INTERACTIONS_URL = "https://generativelanguage.googleapis.com/v1beta/interactions";
+  const MODELS_BASE_URL = "https://generativelanguage.googleapis.com/v1beta/models";
 
-  const explainCache = new Map(); // cacheKey -> structured result object
+  const explainCache = new Map();
 
   const defaultCfg = () => ({
     apiKey: "",
-    model: "gemini-2.5-flash"
+    model: "gemini-4-hydrogen"
   });
 
   function loadCfg() {
@@ -46,56 +44,139 @@ window.LBAiTutor = (function () {
       .replace(/"/g, "&quot;");
   }
 
-  const VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models";
+  function extractTextFromGeminiPayload(data) {
+    if (!data || typeof data !== "object") return "";
 
-  function isVertexExpressKey(key) {
-    return /^AQ\./i.test(String(key || "").trim());
+    // 1. New Google AI Studio Interactions API format: { outputs: [{ type: "text", text: "..." }, ...] }
+    if (Array.isArray(data.outputs) && data.outputs.length) {
+      const textParts = data.outputs
+        .filter((o) => o && !o.thought && o.type !== "thought")
+        .map((o) => {
+          if (typeof o === "string") return o;
+          if (typeof o.text === "string") return o.text;
+          if (Array.isArray(o.parts)) return o.parts.filter((p) => p && !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+          if (o.content && typeof o.content === "string") return o.content;
+          if (o.content && Array.isArray(o.content.parts)) return o.content.parts.filter((p) => p && !p.thought && typeof p.text === "string").map((p) => p.text).join("");
+          return "";
+        })
+        .filter(Boolean);
+      if (textParts.length) return textParts.join("\n").trim();
+    }
+
+    // 2. Classic generateContent format: { candidates: [{ content: { parts: [...] } }] }
+    const rawParts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+    if (rawParts.length) {
+      const joined = rawParts
+        .filter((p) => p && !p.thought && typeof p.text === "string")
+        .map((p) => p.text)
+        .join("")
+        .trim();
+      if (joined) return joined;
+    }
+
+    // 3. Direct text/output fallback
+    if (typeof data.output === "string") return data.output.trim();
+    if (typeof data.text === "string") return data.text.trim();
+    if (typeof data.response === "string") return data.response.trim();
+    return "";
   }
 
-  async function discoverAvailableAiStudioModel(key) {
+  function parseStrictJsonObject(rawText) {
+    const cleaned = String(rawText || "")
+      .replace(/^```(?:json)?\s*/i, "")
+      .replace(/\s*```$/, "")
+      .trim();
     try {
-      const res = await fetch(`${GEMINI_API_BASE}?key=${encodeURIComponent(key)}`);
+      return JSON.parse(cleaned);
+    } catch (e) {
+      // Extract first balanced JSON object {...} in case model added polite intro/outro text
+      const start = cleaned.indexOf("{");
+      const end = cleaned.lastIndexOf("}");
+      if (start >= 0 && end > start) {
+        return JSON.parse(cleaned.slice(start, end + 1));
+      }
+      throw new Error("لم يتمكّن التطبيق من قراءة رد المعلم الذكي — حاول مرة أخرى.");
+    }
+  }
+
+  async function fetchWithTimeout(url, options, timeoutMs = 26000) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+      const res = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
+      clearTimeout(timer);
+      return res;
+    } catch (err) {
+      clearTimeout(timer);
+      if (err && err.name === "AbortError") throw new Error("انتهت مهلة انتظار الخادم — تأكّد من الإنترنت وحاول مجدداً.");
+      throw err;
+    }
+  }
+
+  // Method A: Official Google AI Studio Interactions API (matches cURL quickstart 100%!)
+  async function tryInteractionsApi(key, modelName, systemPrompt, userPrompt) {
+    const combinedInput = `${systemPrompt}\n\n---\n${userPrompt}\n\nIMPORTANT: Output ONLY valid JSON matching the exact schema above, with no extra text or markdown.`;
+    const res = await fetchWithTimeout(INTERACTIONS_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key
+      },
+      body: JSON.stringify({
+        model: modelName,
+        input: combinedInput
+      })
+    });
+    if (res.ok) return { ok: true, data: await res.json(), modelName };
+    let detail = "";
+    try { const j = await res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
+    return { ok: false, status: res.status, detail };
+  }
+
+  // Method B: Classic generateContent API using x-goog-api-key header
+  async function tryGenerateContentApi(key, modelName, systemPrompt, userPrompt, temperature) {
+    const url = `${MODELS_BASE_URL}/${encodeURIComponent(modelName)}:generateContent`;
+    const genCfg = Object.assign(
+      { temperature, responseMimeType: "application/json" },
+      modelName.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}
+    );
+    const res = await fetchWithTimeout(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "x-goog-api-key": key
+      },
+      body: JSON.stringify({
+        systemInstruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: userPrompt }] }],
+        generationConfig: genCfg
+      })
+    });
+    if (res.ok) return { ok: true, data: await res.json(), modelName };
+    let detail = "";
+    try { const j = await res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
+    return { ok: false, status: res.status, detail };
+  }
+
+  async function discoverLiveModel(key) {
+    try {
+      const res = await fetchWithTimeout(MODELS_BASE_URL, {
+        method: "GET",
+        headers: { "x-goog-api-key": key }
+      }, 12000);
       if (!res || !res.ok) return null;
       const data = await res.json();
       const models = Array.isArray(data && data.models) ? data.models : [];
       const usable = models
         .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
         .map((m) => String(m.name || "").replace(/^models\//, ""));
-      const preferred = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"];
+      const preferred = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"];
       for (const p of preferred) {
         if (usable.includes(p)) return p;
       }
-      const anyFlash = usable.find((n) => n.includes("flash") && !n.includes("tts") && !n.includes("image"));
-      return anyFlash || usable[0] || null;
+      return usable.find((n) => (n.includes("hydrogen") || n.includes("flash")) && !n.includes("tts") && !n.includes("image")) || usable[0] || null;
     } catch (e) {
       return null;
-    }
-  }
-
-  async function postGenerateRequest(endpoint, model, systemPrompt, userPrompt, temperature) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 24000);
-    try {
-      const genCfg = Object.assign(
-        { temperature, responseMimeType: "application/json" },
-        model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}
-      );
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        signal: controller.signal,
-        body: JSON.stringify({
-          systemInstruction: { parts: [{ text: systemPrompt }] },
-          contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: genCfg
-        })
-      });
-      clearTimeout(timer);
-      return res;
-    } catch (err) {
-      clearTimeout(timer);
-      if (err && err.name === "AbortError") throw new Error("انتهت مهلة انتظار الخادم — تحقّق من الإنترنت وحاول مجدداً.");
-      throw err;
     }
   }
 
@@ -106,101 +187,81 @@ window.LBAiTutor = (function () {
       throw new Error("أضف مفتاح Gemini المجاني أولاً لتفعيل المعلم الذكي.");
     }
     if (!navigator.onLine) {
-      throw new Error("📡 المعلم الذكي يتطلب اتصالاً بالإنترنت لحظة الاستخدام.");
+      throw new Error("📡 المعلم الذكي يحتاج إنترنت لحظة الاستخدام فقط.");
     }
 
-    const vertexKey = isVertexExpressKey(key);
-    const chosen = cfg.model || "gemini-2.5-flash";
-    const candidates = Array.from(new Set(
-      vertexKey
-        ? [chosen, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-001", "gemini-2.0-flash"]
-        : [chosen, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"]
+    const chosen = cfg.model || "gemini-4-hydrogen";
+    const isAqKey = /^AQ\./i.test(key);
+    const modelOrder = Array.from(new Set(
+      isAqKey
+        ? ["gemini-4-hydrogen", chosen, "gemini-2.5-flash", "gemini-2.5-flash-lite"]
+        : [chosen, "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
     ));
 
     let lastStatus = 0;
     let lastDetail = "";
+    let winner = null;
 
-    const tryEndpoint = async (baseUrl, modelName) => {
-      const url = `${baseUrl}/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
-      const res = await postGenerateRequest(url, modelName, systemPrompt, userPrompt, temperature);
-      if (res.ok) return { ok: true, res, modelName };
-      let detail = "";
-      try { const j = await res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
-      lastStatus = res.status;
-      lastDetail = detail;
-      return { ok: false, status: res.status, detail };
-    };
+    // 1. Try Official Interactions API first (works natively with `AQ.` keys & `gemini-4-hydrogen`!)
+    for (const m of modelOrder) {
+      const r = await tryInteractionsApi(key, m, systemPrompt, userPrompt);
+      if (r.ok) { winner = r; break; }
+      lastStatus = r.status;
+      lastDetail = r.detail;
+      if (r.status === 429) throw new Error("وصلت للحد المجاني المؤقت الآن — انتظر دقيقة وجرّب مرة أخرى.");
+      if (r.status === 401 || r.status === 403) break;
+    }
 
-    let success = null;
-
-    if (vertexKey) {
-      // Try Vertex AI Express endpoint first (since AQ. keys belong to Vertex AI!)
-      for (const m of candidates) {
-        try {
-          const r = await tryEndpoint(VERTEX_EXPRESS_BASE, m);
-          if (r.ok) { success = r; break; }
-          if (r.status === 429) throw new Error("تم تجاوز الحد المجاني المؤقت — انتظر دقيقة وحاول مجدداً.");
-          if (r.status === 401 || r.status === 403) break;
-        } catch (netErr) {
-          if (netErr && /الحد المجاني|مهلة/.test(netErr.message)) throw netErr;
-          throw new Error("المفتاح الذي يبدأ بـ AQ. هو مفتاح Vertex AI ويمنعه المتصفح أحياناً — أنشئ مفتاحاً مجانياً يبدأ بـ AIza من aistudio.google.com/apikey.");
-        }
-      }
-      if (!success) {
-        throw new Error(
-          `المفتاح يبدأ بـ AQ. (مفتاح Vertex AI) ولم يقبله الخادم (${lastStatus || "رفض"}). ` +
-          `الحل الأسهل والأضمن: أنشئ مفتاحاً مجانياً يبدأ بـ AIza من aistudio.google.com/apikey.`
-        );
-      }
-    } else {
-      // Standard Google AI Studio key (starts with AIza...)
-      for (const m of candidates) {
-        const r = await tryEndpoint(GEMINI_API_BASE, m);
-        if (r.ok) { success = r; break; }
-        if (r.status === 429) throw new Error("تم تجاوز الحد المجاني المؤقت لـ Gemini — انتظر دقيقة أو اختر نموذج Flash-Lite.");
-        if (r.status === 401 || r.status === 403) {
-          throw new Error(`المفتاح مرفوض أو مقيّد (${r.status})${r.detail ? ": " + r.detail.slice(0, 90) : ""}`);
-        }
-        if (r.status === 400 && /API key not valid/i.test(r.detail || "")) {
-          throw new Error("مفتاح Gemini غير صحيح — تأكد من نسخه كاملاً (يبدأ بـ AIza...).");
-        }
-        // On 404 (model not found), seamlessly try the next candidate!
-        if (r.status !== 404) break;
-      }
-
-      // Dynamic model discovery fallback if all static names returned 404!
-      if (!success && lastStatus === 404) {
-        const liveModel = await discoverAvailableAiStudioModel(key);
-        if (liveModel && !candidates.includes(liveModel)) {
-          const r = await tryEndpoint(GEMINI_API_BASE, liveModel);
-          if (r.ok) {
-            success = r;
-            cfg.model = liveModel;
-            saveCfg();
-          }
-        }
-      }
-
-      if (!success) {
-        throw new Error(`تعذّر الاتصال بـ Gemini (HTTP ${lastStatus || "?"})${lastDetail ? " — " + lastDetail.slice(0, 110) : ""}`);
+    // 2. Fallback to classic generateContent API (using x-goog-api-key header)
+    if (!winner) {
+      for (const m of modelOrder) {
+        const r = await tryGenerateContentApi(key, m, systemPrompt, userPrompt, temperature);
+        if (r.ok) { winner = r; break; }
+        lastStatus = r.status;
+        lastDetail = r.detail;
+        if (r.status === 429) throw new Error("وصلت للحد المجاني المؤقت الآن — انتظر دقيقة وجرّب مرة أخرى.");
+        if (r.status === 401 || r.status === 403) break;
       }
     }
 
-    const data = await success.res.json();
-    const rawParts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-    const text = rawParts
-      .filter((p) => p && !p.thought && typeof p.text === "string")
-      .map((p) => p.text)
-      .join("")
-      .trim();
-    if (!text) throw new Error("لم يرجع Gemini إجابة نصية صالحة.");
+    // 3. Last-resort dynamic model discovery so a model rename NEVER breaks the app!
+    if (!winner && (lastStatus === 404 || lastStatus === 400)) {
+      const liveModel = await discoverLiveModel(key);
+      if (liveModel) {
+        const r1 = await tryInteractionsApi(key, liveModel, systemPrompt, userPrompt);
+        if (r1.ok) winner = r1;
+        else {
+          const r2 = await tryGenerateContentApi(key, liveModel, systemPrompt, userPrompt, temperature);
+          if (r2.ok) winner = r2;
+          else { lastStatus = r2.status; lastDetail = r2.detail; }
+        }
+      }
+    }
 
-    const cleanJson = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-    return JSON.parse(cleanJson);
+    if (!winner) {
+      if (lastStatus === 401 || lastStatus === 403) {
+        throw new Error(`المفتاح غير مقبول أو مقيّد (${lastStatus})${lastDetail ? " — " + lastDetail.slice(0, 95) : ""}`);
+      }
+      throw new Error(`تعذّر الاتصال بـ Gemini (${lastStatus || "خطأ اتصال"})${lastDetail ? " — " + lastDetail.slice(0, 95) : ""}`);
+    }
+
+    // Auto-save working model if fallback succeeded with a different one!
+    if (winner.modelName && winner.modelName !== cfg.model) {
+      cfg.model = winner.modelName;
+      saveCfg();
+      const sel = document.getElementById("aiTutorModelSelect");
+      if (sel && Array.from(sel.options).some((o) => o.value === winner.modelName)) {
+        sel.value = winner.modelName;
+      }
+    }
+
+    const rawText = extractTextFromGeminiPayload(winner.data);
+    if (!rawText) throw new Error("لم يرجع المعلم الذكي نصاً مفهوماً — جرّب مرة أخرى.");
+    return parseStrictJsonObject(rawText);
   }
 
   /* =========================================================
-     1. INSTANT MICRO-WRITING CORRECTOR (Structured JSON + Arabic Coaching)
+     1. INSTANT MICRO-WRITING CORRECTOR
      ========================================================= */
   async function correctMicroWriting(opts) {
     const userText = String((opts && opts.userText) || "").trim();
@@ -218,11 +279,11 @@ window.LBAiTutor = (function () {
       '  "correctedDe": string (minimal grammatical fix keeping the learner\'s own voice),\n' +
       '  "naturalB1De": string (a smooth, idiomatic B1 German version of the same idea),\n' +
       '  "mistakes": [\n' +
-      '    { "wrong": string, "right": string, "ruleAr": string (concise Arabic grammar rule, e.g. Kasus/Verb position/Gender) }\n' +
+      '    { "wrong": string, "right": string, "ruleAr": string (concise Arabic grammar rule) }\n' +
       "  ],\n" +
       '  "tipAr": string (1 practical next-step Arabic tip)\n' +
       "}\n" +
-      "If there are zero mistakes, return an empty mistakes array []. Never output anything outside JSON.";
+      "If there are zero mistakes, return an empty mistakes array [].";
 
     const userPrompt =
       `Story context: "${story.titleDe || ""}" (Level: ${story.level || "A2+/B1"}).\n` +
@@ -291,28 +352,26 @@ window.LBAiTutor = (function () {
 
   /* =========================================================
      2. INSTANT GRAMMAR EXPLAINER ("🤖 لماذا جاءت هكذا؟")
-     Works for BOTH Sentences and Individual Words inside their Context!
      ========================================================= */
   async function explainGermanGrammar(opts) {
     const targetText = String((opts && opts.targetText) || "").trim();
     const contextSentence = String((opts && opts.contextSentence) || targetText).trim();
-    const kind = (opts && opts.kind) || "sentence"; // "sentence" | "word"
+    const kind = (opts && opts.kind) || "sentence";
     if (!targetText) throw new Error("لا يوجد نص لشرحه.");
 
     const cacheKey = `${kind}::${targetText}::${contextSentence}`;
     if (explainCache.has(cacheKey)) return explainCache.get(cacheKey);
 
     const sysPrompt =
-      "You are a master German DaF grammar coach explaining directly in crystal-clear Arabic for an A2+/B1 learner. " +
+      "You are a master German DaF grammar coach explaining directly in simple, clear Arabic for an A2+/B1 learner. " +
       "Return STRICT valid JSON with this exact schema:\n" +
       "{\n" +
-      '  "ruleNameAr": string (concise name of the grammar phenomenon in Arabic + German term),\n' +
-      '  "whyAr": string (2-3 crystal-clear Arabic sentences explaining WHY the case Dativ/Akkusativ/Nominativ, verb position, ending, or prefix takes this exact form here),\n' +
+      '  "ruleNameAr": string (concise name of the grammar rule in Arabic + German term),\n' +
+      '  "whyAr": string (2-3 simple Arabic sentences explaining WHY the case Dativ/Akkusativ/Nominativ, verb position, ending, or prefix takes this exact form here),\n' +
       '  "breakdown": [ { "part": string (German segment), "roleAr": string (short Arabic grammatical role) } ],\n' +
       '  "miniExampleDe": string (1 fresh simple A2+/B1 German example using the exact same rule),\n' +
       '  "miniExampleAr": string (Arabic translation of miniExampleDe)\n' +
-      "}\n" +
-      "Never output anything outside JSON.";
+      "}";
 
     const userPrompt = kind === "word"
       ? `Explain why the German word/expression "${targetText}" has this exact grammatical form/case/usage inside this sentence:\n"${contextSentence}"`
@@ -369,7 +428,6 @@ window.LBAiTutor = (function () {
     });
   }
 
-  // Helper called by reader-engine.js to attach the "🤖 لماذا جاءت هكذا؟" interactive trigger inside any popup
   function wireInlineExplainTrigger(popupEl, opts) {
     if (!popupEl) return;
     const btn = popupEl.querySelector("#popupAiExplainBtn");
@@ -379,7 +437,7 @@ window.LBAiTutor = (function () {
     btn.addEventListener("click", async () => {
       if (!isConfigured()) {
         openTutorConfigModal();
-        window.LBApp.showToast("أضف مفتاح Gemini API المجاني أولاً لتفعيل المعلم النحوي الفوري 🤖");
+        window.LBApp.showToast("أضف مفتاح Gemini المجاني أولاً لتفعيل المعلم الذكي 🤖");
         return;
       }
       if (box.dataset.loaded === "1") {
@@ -391,7 +449,7 @@ window.LBAiTutor = (function () {
       const orig = btn.textContent;
       btn.textContent = "⏳ جارٍ التحليل النحوي...";
       box.style.display = "block";
-      box.innerHTML = `<div style="font-size:12.4px; color:var(--text-secondary); padding:8px;">🤖 المعلم الذكي يحلّل الإعراب وترتيب الجملة...</div>`;
+      box.innerHTML = `<div style="font-size:12.4px; color:var(--text-secondary); padding:8px;">🤖 المعلم الذكي يحلّل الجملة الآن...</div>`;
 
       try {
         const res = await explainGermanGrammar(opts);
@@ -409,25 +467,22 @@ window.LBAiTutor = (function () {
   }
 
   /* =========================================================
-     3. BYOK GEMINI API CONFIGURATION MODAL (#aiTutorModal)
+     3. SETTINGS MODAL (#aiTutorModal)
      ========================================================= */
   function updateAiTutorStatusUI() {
     const ok = isConfigured();
     const sub = document.getElementById("settingsAiTutorSubText");
     if (sub) {
       sub.textContent = ok
-        ? `✅ مفعّل (${cfg.model}) • مفتاح محفوظ محلياً بأمان`
+        ? `✅ مفعّل (${cfg.model}) • المفتاح محفوظ على جهازك فقط`
         : "غير مفعّل بعد — أضف مفتاح Gemini المجاني لتصحيح الكتابة وشرح القواعد لحظياً";
     }
     const statusBox = document.getElementById("aiTutorModalStatusBox");
     if (statusBox) {
-      const isAq = ok && isVertexExpressKey(cfg.apiKey);
-      statusBox.textContent = !ok
-        ? "غير مربوط بعد — أضف مفتاح Gemini المجاني (يبدأ بـ AIza) من Google AI Studio"
-        : (isAq
-          ? `⚠️ المفتاح يبدأ بـ AQ. (Vertex AI) — سيحاول التطبيق تشغيله تلقائياً، وإن تعذّر استخدم مفتاحاً يبدأ بـ AIza`
-          : `✅ المعلم الذكي جاهز (${cfg.model}) — المفتاح محمي محلياً على جهازك فقط`);
-      statusBox.className = `cloud-status-banner ${!ok ? "" : (isAq ? "is-err" : "is-ok")}`;
+      statusBox.textContent = ok
+        ? `✅ المعلم الذكي جاهز (${cfg.model}) — المفتاح محمي على جهازك فقط`
+        : "غير مربوط بعد — الصق مفتاح Gemini المجاني من Google AI Studio";
+      statusBox.className = `cloud-status-banner ${ok ? "is-ok" : ""}`;
     }
     const delBtn = document.getElementById("aiTutorRemoveKeyBtn");
     if (delBtn) delBtn.style.display = ok ? "inline-flex" : "none";
@@ -437,7 +492,10 @@ window.LBAiTutor = (function () {
     const inp = document.getElementById("aiTutorKeyInput");
     if (inp) inp.value = cfg.apiKey || "";
     const sel = document.getElementById("aiTutorModelSelect");
-    if (sel) sel.value = cfg.model || "gemini-2.5-flash";
+    if (sel) {
+      const targetVal = cfg.model || "gemini-4-hydrogen";
+      sel.value = Array.from(sel.options).some((o) => o.value === targetVal) ? targetVal : "gemini-4-hydrogen";
+    }
     updateAiTutorStatusUI();
 
     const modal = document.getElementById("aiTutorModal");
@@ -486,14 +544,14 @@ window.LBAiTutor = (function () {
 
       document.getElementById("aiTutorSaveBtn").addEventListener("click", () => {
         cfg.apiKey = (document.getElementById("aiTutorKeyInput")?.value || "").replace(/\s+/g, "").trim();
-        cfg.model = document.getElementById("aiTutorModelSelect")?.value || "gemini-2.5-flash";
+        cfg.model = document.getElementById("aiTutorModelSelect")?.value || "gemini-4-hydrogen";
         saveCfg();
         if (isConfigured()) {
           if (window.LBSfx) window.LBSfx.playCorrect();
-          window.LBApp.showToast("✅ تم حفظ مفتاح Gemini محلياً — المعلم الذكي جاهز الآن 🤖");
+          window.LBApp.showToast("✅ تم حفظ المفتاح — المعلم الذكي جاهز الآن 🤖");
           closeTutorConfigModal(false);
         } else {
-          window.LBApp.showToast("يرجى إدخال مفتاح Gemini API صالح (يبدأ عادةً بـ AIza...).");
+          window.LBApp.showToast("يرجى لصق مفتاح Gemini API الصحيح أولاً.");
         }
       });
 
@@ -501,13 +559,13 @@ window.LBAiTutor = (function () {
       if (testBtn) {
         testBtn.addEventListener("click", async () => {
           cfg.apiKey = (document.getElementById("aiTutorKeyInput")?.value || "").replace(/\s+/g, "").trim();
-          cfg.model = document.getElementById("aiTutorModelSelect")?.value || "gemini-2.5-flash";
+          cfg.model = document.getElementById("aiTutorModelSelect")?.value || "gemini-4-hydrogen";
           saveCfg();
-          if (!isConfigured()) { window.LBApp.showToast("أدخل المفتاح أولاً قبل الاختبار."); return; }
+          if (!isConfigured()) { window.LBApp.showToast("الصق المفتاح أولاً قبل الاختبار."); return; }
 
           testBtn.disabled = true;
           const oldTxt = testBtn.textContent;
-          testBtn.textContent = "⏳ جارٍ اختبار الاتصال...";
+          testBtn.textContent = "⏳ جارٍ الاختبار...";
           try {
             const res = await explainGermanGrammar({
               kind: "sentence",
@@ -516,7 +574,7 @@ window.LBAiTutor = (function () {
             });
             if (res && res.whyAr) {
               if (window.LBSfx) window.LBSfx.playCorrect();
-              window.LBApp.showToast(`✅ الاتصال بـ ${cfg.model} ناجح وسريع!`);
+              window.LBApp.showToast(`✅ المعلم الذكي شغّال بنجاح (${cfg.model})! 🎉`);
             }
           } catch (err) {
             window.LBApp.showToast("⚠️ " + (err && err.message ? err.message : "فشل الاختبار"));
@@ -535,7 +593,7 @@ window.LBAiTutor = (function () {
           const inp = document.getElementById("aiTutorKeyInput");
           if (inp) inp.value = "";
           updateAiTutorStatusUI();
-          window.LBApp.showToast("تم حذف مفتاح Gemini من هذا الجهاز.");
+          window.LBApp.showToast("تم حذف المفتاح من هذا الجهاز.");
         });
       }
     }
