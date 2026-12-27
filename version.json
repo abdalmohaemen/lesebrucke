@@ -1,8 +1,8 @@
 {
-  "version": "13.1.0",
-  "shortVersion": "V13.1",
+  "version": "13.2.0",
+  "shortVersion": "V13.2",
   "buildDate": "2026-12-27",
   "channel": "github-pages-pwa",
-  "assetsHash": "80ef5cb11c920d63",
-  "notesAr": "إغلاق 5 أخطاء حرجة وقوية: تفعيل نشر GitHub Pages تلقائياً بعد توليد Neural MP3، إصلاح تعليق A-B Loop 3×/5× ونهاية القصة، توحيد تظليل الكاريوكي للتعبيرات المركّبة وCafé، منع رعشة شريط الصوت، وتصفية أجزاء thought في Gemini 2.5 Flash."
+  "assetsHash": "da36e94b7dac5c77",
+  "notesAr": "إصلاح جذري لمفتاح Gemini API (دعم تلقائي لمفاتيح AQ. وAIza وتبديل النماذج تلقائياً بلا خطأ 404) + تقوية سكربت توليد صوتيات Neural MP3 بـ 3 محاولات تلقائية."
 }

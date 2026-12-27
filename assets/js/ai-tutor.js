@@ -46,23 +46,40 @@ window.LBAiTutor = (function () {
       .replace(/"/g, "&quot;");
   }
 
-  async function callGeminiJson(systemPrompt, userPrompt, temperature = 0.25) {
-    const key = (cfg.apiKey || "").trim();
-    if (!key) {
-      openTutorConfigModal();
-      throw new Error("أضف مفتاح Gemini API المجاني أولاً لتفعيل المعلم الذكي.");
-    }
-    if (!navigator.onLine) {
-      throw new Error("📡 المعلم الذكي يتطلب اتصالاً بالإنترنت لحظة الاستشارة.");
-    }
+  const VERTEX_EXPRESS_BASE = "https://aiplatform.googleapis.com/v1/publishers/google/models";
 
-    const model = cfg.model || "gemini-2.5-flash";
-    const endpoint = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(key)}`;
+  function isVertexExpressKey(key) {
+    return /^AQ\./i.test(String(key || "").trim());
+  }
 
+  async function discoverAvailableAiStudioModel(key) {
+    try {
+      const res = await fetch(`${GEMINI_API_BASE}?key=${encodeURIComponent(key)}`);
+      if (!res || !res.ok) return null;
+      const data = await res.json();
+      const models = Array.isArray(data && data.models) ? data.models : [];
+      const usable = models
+        .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
+        .map((m) => String(m.name || "").replace(/^models\//, ""));
+      const preferred = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"];
+      for (const p of preferred) {
+        if (usable.includes(p)) return p;
+      }
+      const anyFlash = usable.find((n) => n.includes("flash") && !n.includes("tts") && !n.includes("image"));
+      return anyFlash || usable[0] || null;
+    } catch (e) {
+      return null;
+    }
+  }
+
+  async function postGenerateRequest(endpoint, model, systemPrompt, userPrompt, temperature) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 24000);
-
     try {
+      const genCfg = Object.assign(
+        { temperature, responseMimeType: "application/json" },
+        model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}
+      );
       const res = await fetch(endpoint, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -70,44 +87,116 @@ window.LBAiTutor = (function () {
         body: JSON.stringify({
           systemInstruction: { parts: [{ text: systemPrompt }] },
           contents: [{ role: "user", parts: [{ text: userPrompt }] }],
-          generationConfig: Object.assign(
-            { temperature, responseMimeType: "application/json" },
-            model.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}
-          )
+          generationConfig: genCfg
         })
       });
       clearTimeout(timer);
-
-      if (res.status === 400 || res.status === 401 || res.status === 403) {
-        let detail = "";
-        try { const j = await res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
-        throw new Error(`مفتاح Gemini غير صالح أو مقيّد (${res.status})${detail ? ": " + detail.slice(0, 90) : ""}`);
-      }
-      if (res.status === 429) {
-        throw new Error("تم تجاوز الحد المجاني المؤقت لـ Gemini — انتظر دقيقة أو جرّب نموذج gemini-2.5-flash-lite.");
-      }
-      if (!res.ok) {
-        throw new Error(`خطأ من خادم Gemini (HTTP ${res.status})`);
-      }
-
-      const data = await res.json();
-      const rawParts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
-      // Filter out internal Gemini 2.5 `thought` parts so JSON.parse NEVER breaks on reasoning text!
-      const text = rawParts
-        .filter((p) => p && !p.thought && typeof p.text === "string")
-        .map((p) => p.text)
-        .join("")
-        .trim();
-      if (!text) throw new Error("لم يرجع Gemini إجابة نصية صالحة.");
-
-      // Strip accidental markdown fences if any model wraps JSON
-      const cleanJson = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
-      return JSON.parse(cleanJson);
+      return res;
     } catch (err) {
       clearTimeout(timer);
-      if (err && err.name === "AbortError") throw new Error("انتهت مهلة انتظار Gemini — حاول مجدداً.");
+      if (err && err.name === "AbortError") throw new Error("انتهت مهلة انتظار الخادم — تحقّق من الإنترنت وحاول مجدداً.");
       throw err;
     }
+  }
+
+  async function callGeminiJson(systemPrompt, userPrompt, temperature = 0.25) {
+    const key = (cfg.apiKey || "").replace(/\s+/g, "").trim();
+    if (!key) {
+      openTutorConfigModal();
+      throw new Error("أضف مفتاح Gemini المجاني أولاً لتفعيل المعلم الذكي.");
+    }
+    if (!navigator.onLine) {
+      throw new Error("📡 المعلم الذكي يتطلب اتصالاً بالإنترنت لحظة الاستخدام.");
+    }
+
+    const vertexKey = isVertexExpressKey(key);
+    const chosen = cfg.model || "gemini-2.5-flash";
+    const candidates = Array.from(new Set(
+      vertexKey
+        ? [chosen, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash-001", "gemini-2.0-flash"]
+        : [chosen, "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"]
+    ));
+
+    let lastStatus = 0;
+    let lastDetail = "";
+
+    const tryEndpoint = async (baseUrl, modelName) => {
+      const url = `${baseUrl}/${encodeURIComponent(modelName)}:generateContent?key=${encodeURIComponent(key)}`;
+      const res = await postGenerateRequest(url, modelName, systemPrompt, userPrompt, temperature);
+      if (res.ok) return { ok: true, res, modelName };
+      let detail = "";
+      try { const j = await res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
+      lastStatus = res.status;
+      lastDetail = detail;
+      return { ok: false, status: res.status, detail };
+    };
+
+    let success = null;
+
+    if (vertexKey) {
+      // Try Vertex AI Express endpoint first (since AQ. keys belong to Vertex AI!)
+      for (const m of candidates) {
+        try {
+          const r = await tryEndpoint(VERTEX_EXPRESS_BASE, m);
+          if (r.ok) { success = r; break; }
+          if (r.status === 429) throw new Error("تم تجاوز الحد المجاني المؤقت — انتظر دقيقة وحاول مجدداً.");
+          if (r.status === 401 || r.status === 403) break;
+        } catch (netErr) {
+          if (netErr && /الحد المجاني|مهلة/.test(netErr.message)) throw netErr;
+          throw new Error("المفتاح الذي يبدأ بـ AQ. هو مفتاح Vertex AI ويمنعه المتصفح أحياناً — أنشئ مفتاحاً مجانياً يبدأ بـ AIza من aistudio.google.com/apikey.");
+        }
+      }
+      if (!success) {
+        throw new Error(
+          `المفتاح يبدأ بـ AQ. (مفتاح Vertex AI) ولم يقبله الخادم (${lastStatus || "رفض"}). ` +
+          `الحل الأسهل والأضمن: أنشئ مفتاحاً مجانياً يبدأ بـ AIza من aistudio.google.com/apikey.`
+        );
+      }
+    } else {
+      // Standard Google AI Studio key (starts with AIza...)
+      for (const m of candidates) {
+        const r = await tryEndpoint(GEMINI_API_BASE, m);
+        if (r.ok) { success = r; break; }
+        if (r.status === 429) throw new Error("تم تجاوز الحد المجاني المؤقت لـ Gemini — انتظر دقيقة أو اختر نموذج Flash-Lite.");
+        if (r.status === 401 || r.status === 403) {
+          throw new Error(`المفتاح مرفوض أو مقيّد (${r.status})${r.detail ? ": " + r.detail.slice(0, 90) : ""}`);
+        }
+        if (r.status === 400 && /API key not valid/i.test(r.detail || "")) {
+          throw new Error("مفتاح Gemini غير صحيح — تأكد من نسخه كاملاً (يبدأ بـ AIza...).");
+        }
+        // On 404 (model not found), seamlessly try the next candidate!
+        if (r.status !== 404) break;
+      }
+
+      // Dynamic model discovery fallback if all static names returned 404!
+      if (!success && lastStatus === 404) {
+        const liveModel = await discoverAvailableAiStudioModel(key);
+        if (liveModel && !candidates.includes(liveModel)) {
+          const r = await tryEndpoint(GEMINI_API_BASE, liveModel);
+          if (r.ok) {
+            success = r;
+            cfg.model = liveModel;
+            saveCfg();
+          }
+        }
+      }
+
+      if (!success) {
+        throw new Error(`تعذّر الاتصال بـ Gemini (HTTP ${lastStatus || "?"})${lastDetail ? " — " + lastDetail.slice(0, 110) : ""}`);
+      }
+    }
+
+    const data = await success.res.json();
+    const rawParts = (data && data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
+    const text = rawParts
+      .filter((p) => p && !p.thought && typeof p.text === "string")
+      .map((p) => p.text)
+      .join("")
+      .trim();
+    if (!text) throw new Error("لم يرجع Gemini إجابة نصية صالحة.");
+
+    const cleanJson = text.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/, "").trim();
+    return JSON.parse(cleanJson);
   }
 
   /* =========================================================
@@ -332,10 +421,13 @@ window.LBAiTutor = (function () {
     }
     const statusBox = document.getElementById("aiTutorModalStatusBox");
     if (statusBox) {
-      statusBox.textContent = ok
-        ? `✅ المعلم الذكي جاهز (${cfg.model}) — المفتاح محمي محلياً على جهازك فقط`
-        : "غير مربوط بعد — أضف مفتاح Gemini المجاني من Google AI Studio";
-      statusBox.className = `cloud-status-banner ${ok ? "is-ok" : ""}`;
+      const isAq = ok && isVertexExpressKey(cfg.apiKey);
+      statusBox.textContent = !ok
+        ? "غير مربوط بعد — أضف مفتاح Gemini المجاني (يبدأ بـ AIza) من Google AI Studio"
+        : (isAq
+          ? `⚠️ المفتاح يبدأ بـ AQ. (Vertex AI) — سيحاول التطبيق تشغيله تلقائياً، وإن تعذّر استخدم مفتاحاً يبدأ بـ AIza`
+          : `✅ المعلم الذكي جاهز (${cfg.model}) — المفتاح محمي محلياً على جهازك فقط`);
+      statusBox.className = `cloud-status-banner ${!ok ? "" : (isAq ? "is-err" : "is-ok")}`;
     }
     const delBtn = document.getElementById("aiTutorRemoveKeyBtn");
     if (delBtn) delBtn.style.display = ok ? "inline-flex" : "none";
@@ -393,7 +485,7 @@ window.LBAiTutor = (function () {
       }
 
       document.getElementById("aiTutorSaveBtn").addEventListener("click", () => {
-        cfg.apiKey = (document.getElementById("aiTutorKeyInput")?.value || "").trim();
+        cfg.apiKey = (document.getElementById("aiTutorKeyInput")?.value || "").replace(/\s+/g, "").trim();
         cfg.model = document.getElementById("aiTutorModelSelect")?.value || "gemini-2.5-flash";
         saveCfg();
         if (isConfigured()) {
@@ -408,7 +500,7 @@ window.LBAiTutor = (function () {
       const testBtn = document.getElementById("aiTutorTestBtn");
       if (testBtn) {
         testBtn.addEventListener("click", async () => {
-          cfg.apiKey = (document.getElementById("aiTutorKeyInput")?.value || "").trim();
+          cfg.apiKey = (document.getElementById("aiTutorKeyInput")?.value || "").replace(/\s+/g, "").trim();
           cfg.model = document.getElementById("aiTutorModelSelect")?.value || "gemini-2.5-flash";
           saveCfg();
           if (!isConfigured()) { window.LBApp.showToast("أدخل المفتاح أولاً قبل الاختبار."); return; }

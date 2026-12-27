@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LeseBrücke V13.1 — Automated Neural MP3 Studio, Millisecond Karaoke & Cloud Catalog Builder
+LeseBrücke V13.2 — Automated Neural MP3 Studio, Millisecond Karaoke & Cloud Catalog Builder
 Runs automatically via GitHub Actions (.github/workflows/build-library-and-audio.yml) or locally:
   pip install edge-tts
   python scripts/build_library.py --voice de-DE-KatjaNeural --auto-bump
@@ -319,31 +319,47 @@ async def synthesize_neural_story(story_id: str, sent_items: list[dict], voice: 
     AUDIO_DIR.mkdir(parents=True, exist_ok=True)
     mp3_path = AUDIO_DIR / f"{story_id}.mp3"
     timings_path = AUDIO_DIR / f"{story_id}.timings.json"
-
     full_german = "\n".join(item["de"] for item in sent_items)
-    communicate = edge_tts.Communicate(full_german, voice=voice, rate="+0%", boundary="WordBoundary")
 
     audio_chunks = bytearray()
     raw_words = []
     max_end_ms = 0
+    last_err = None
 
-    async for chunk in communicate.stream():
-        ctype = chunk.get("type")
-        if ctype == "audio":
-            audio_chunks.extend(chunk["data"])
-        elif ctype == "WordBoundary":
-            start_ms = int(round(chunk["offset"] / 10000))
-            dur_ms = int(round(chunk["duration"] / 10000))
-            end_ms = start_ms + max(60, dur_ms)
-            max_end_ms = max(max_end_ms, end_ms)
-            raw_words.append({
-                "t": chunk.get("text", ""),
-                "startMs": start_ms,
-                "endMs": end_ms,
-            })
+    for attempt in range(1, 4):
+        try:
+            audio_chunks = bytearray()
+            raw_words = []
+            max_end_ms = 0
+            try:
+                communicate = edge_tts.Communicate(full_german, voice=voice, rate="+0%", boundary="WordBoundary")
+            except TypeError:
+                communicate = edge_tts.Communicate(full_german, voice=voice, rate="+0%")
 
-    if len(audio_chunks) < 500:
-        raise RuntimeError(f"Generated MP3 for {story_id} is unexpectedly empty!")
+            async for chunk in communicate.stream():
+                ctype = chunk.get("type")
+                if ctype == "audio":
+                    audio_chunks.extend(chunk["data"])
+                elif ctype == "WordBoundary":
+                    start_ms = int(round(chunk["offset"] / 10000))
+                    dur_ms = int(round(chunk["duration"] / 10000))
+                    end_ms = start_ms + max(60, dur_ms)
+                    max_end_ms = max(max_end_ms, end_ms)
+                    raw_words.append({
+                        "t": chunk.get("text", ""),
+                        "startMs": start_ms,
+                        "endMs": end_ms,
+                    })
+            if len(audio_chunks) >= 500:
+                last_err = None
+                break
+            last_err = RuntimeError(f"Empty MP3 on attempt {attempt}")
+        except Exception as exc:
+            last_err = exc
+        await asyncio.sleep(2 * attempt)
+
+    if last_err is not None or len(audio_chunks) < 500:
+        raise RuntimeError(f"Failed to synthesize {story_id} after 3 attempts: {last_err}")
 
     mp3_path.write_bytes(bytes(audio_chunks))
     duration_ms = max(max_end_ms + 250, 1000)
