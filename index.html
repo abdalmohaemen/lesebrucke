@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png" />
-  <title>LeseBrücke V13.4 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
+  <title>LeseBrücke V13.5 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
   <link rel="stylesheet" href="assets/css/theme.css" />
   <link rel="stylesheet" href="assets/css/reader.css" />
   <link rel="stylesheet" href="assets/css/components.css" />
@@ -85,7 +85,7 @@
           <div class="brand-mark">LB</div>
           <div class="brand-text">
             <h1>LeseBrücke</h1>
-            <span class="brand-ver ltr-isolate">V13.4</span>
+            <span class="brand-ver ltr-isolate">V13.5</span>
           </div>
         </div>
       </div>
@@ -872,7 +872,7 @@
 
       <div style="background:var(--bg-elevated); border:1px solid var(--success-border); border-radius:13px; padding:11px 13px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <div style="min-width:0; flex:1;">
-          <strong style="display:block; font-size:13.2px;">🤖 المعلم الذكي المدمج (Gemini API المجاني)</strong>
+          <strong style="display:block; font-size:13.2px;">🤖 المعلم الذكي المدمج (Groq / Gemini المجاني)</strong>
           <span id="settingsAiTutorSubText" style="font-size:11.6px; color:var(--text-secondary);">غير مفعّل بعد — لتصحيح الكتابة وشرح الإعراب لحظياً داخل القارئ</span>
         </div>
         <button type="button" class="btn btn-info btn-sm" id="settingsOpenAiTutorBtn">إعداد المفتاح</button>
@@ -881,7 +881,7 @@
       <div style="background:var(--bg-elevated); border:1px solid var(--success-border); border-radius:13px; padding:11px 13px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <div style="min-width:0; flex:1;">
           <strong style="display:block; font-size:13.2px;">📲 التطبيق والتحديث التلقائي (PWA)</strong>
-          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V13.4.0 • جاهز للعمل أوفلاين</span>
+          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V13.5.0 • جاهز للعمل أوفلاين</span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-success btn-sm" id="settingsInstallPwaBtn" style="display:none;">📲 تثبيت كتطبيق</button>
@@ -1134,31 +1134,31 @@
     </div>
   </div>
 
-  <!-- DIRECT AI TUTOR (BYOK GEMINI API) SETTINGS MODAL (V13.0) -->
+  <!-- DIRECT AI TUTOR SETTINGS MODAL (V13.5 — Groq Free Fast-Path + Gemini + OpenRouter) -->
   <div class="modal-overlay" id="aiTutorModal">
     <div class="modal-box">
       <div class="panel-header" style="margin-bottom:8px;">
-        <h3>🤖 المعلم الذكي المدمج (Gemini API)</h3>
+        <h3>🤖 المعلم الذكي المدمج (مجاني)</h3>
         <button class="icon-btn" id="closeAiTutorModalBtn">✕</button>
       </div>
 
-      <div class="cloud-status-banner" id="aiTutorModalStatusBox">غير مربوط بعد — أضف مفتاح Gemini المجاني</div>
+      <div class="cloud-status-banner" id="aiTutorModalStatusBox">غير مربوط بعد — الصق مفتاح Groq المجاني (الأسرع) أو Gemini</div>
 
-      <label class="field-label" for="aiTutorKeyInput">🔑 مفتاح Gemini API الشخصي (مجاني من Google AI Studio):</label>
+      <label class="field-label" for="aiTutorKeyInput">🔑 مفتاحك المجاني (يتعرّف تلقائياً على Groq أو Gemini أو OpenRouter):</label>
       <div class="cloud-token-row">
-        <input type="password" class="input-control ltr-isolate" id="aiTutorKeyInput" placeholder="AQ.Ab8... أو AIza..." autocomplete="off" />
+        <input type="password" class="input-control ltr-isolate" id="aiTutorKeyInput" placeholder="gsk_... (Groq الأسرع) أو AQ. / AIza" autocomplete="off" />
         <button type="button" class="icon-btn" id="aiTutorToggleVisBtn" title="إظهار / إخفاء المفتاح">👁️</button>
       </div>
       <div style="font-size:11.4px; color:var(--text-muted); margin:-4px 0 11px;">
-        🔒 يُحفظ المفتاح محلياً على جهازك فقط (<code>lesebruecke_ai_key_v1</code>) ولا يُصدّر أبداً في النسخ الاحتياطية أو GitHub Gist أو ملفات المشاركة النظيفة.
+        🔒 يُحفظ المفتاح على جهازك فقط (<code>lesebruecke_ai_key_v1</code>) ولا يُصدّر أبداً في النسخ الاحتياطية أو GitHub Gist.
       </div>
 
       <label class="field-label" for="aiTutorModelSelect">⚡ نموذج الذكاء الاصطناعي:</label>
       <select class="select-control" id="aiTutorModelSelect" style="width:100%; margin-bottom:12px;">
-        <option value="auto" selected>⚡ تلقائي — يختار أسرع نموذج يعمل مع مفتاحك (موصى به)</option>
-        <option value="gemini-2.5-flash">Gemini 2.5 Flash — سريع جداً (يرد في ثانيتين)</option>
-        <option value="gemini-4-hydrogen">Gemini 4 Hydrogen — الجيل الأحدث</option>
-        <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite — الأخف وبحصة مجانية أكبر</option>
+        <option value="auto" selected>⚡ تلقائي — يختار الأسرع والأفضل لمفتاحك تلقائياً (موصى به)</option>
+        <option value="llama-3.3-70b-versatile">Groq Llama 3.3 70B — ممتاز في الألمانية والعربية (يرد في 0.5 ثانية)</option>
+        <option value="gemini-2.5-flash">Google Gemini 2.5 Flash</option>
+        <option value="gemini-4-hydrogen">Google Gemini 4 Hydrogen</option>
       </select>
 
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
@@ -1167,13 +1167,24 @@
         <button type="button" class="btn btn-danger-soft btn-sm" id="aiTutorRemoveKeyBtn" style="display:none;">حذف</button>
       </div>
 
+      <div id="aiTutorDiagWrap" style="display:none; background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:12px; padding:9px 11px; margin-bottom:10px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:5px;">
+          <strong style="font-size:11.8px; color:var(--text-secondary);">🔍 تفاصيل الفحص الفني:</strong>
+          <button type="button" class="btn btn-secondary btn-sm" id="aiTutorCopyDiagBtn" style="padding:2px 8px; font-size:11px;">📋 نسخ التقرير</button>
+        </div>
+        <pre id="aiTutorDiagText" class="ltr-isolate" style="margin:0; font-size:10.8px; color:var(--text-muted); white-space:pre-wrap; word-break:break-word; max-height:130px; overflow-y:auto; font-family:monospace;"></pre>
+      </div>
+
       <div class="cloud-guide-box">
-        <strong>📖 كيف تحصل على مفتاح Gemini المجاني في 30 ثانية؟</strong>
+        <strong>⚡ الطريقة الأسرع والأضمن في مصر (Groq — مجاني 100% ويرد في نصف ثانية):</strong>
         <ol>
-          <li>افتح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--info); text-decoration:underline;">aistudio.google.com/apikey ↗</a> بحساب جوجل الخاص بك.</li>
-          <li>اضغط <strong>Create API key</strong> وانسخ المفتاح الذي يبدأ بـ <code>AQ.</code> أو <code>AIza</code>.</li>
-          <li>الصقه بالأعلى واضغط <strong>حفظ المفتاح</strong> — سيتفعّل فوراً زر <strong>✨ صحّح كتابتي الآن</strong> أسفل كل قصة وزر <strong>🤖 لماذا جاءت هكذا؟</strong> داخل كل جملة وكلمة!</li>
+          <li>افتح <a href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer" style="color:var(--info); text-decoration:underline;">console.groq.com/keys ↗</a> وسجّل الدخول بحساب جوجل (بدون فيزا).</li>
+          <li>اضغط <strong>Create API Key</strong>، اكتب أي اسم (مثلاً <code>LeseBruecke</code>) وانسخ المفتاح الذي يبدأ بـ <code>gsk_</code>.</li>
+          <li>الصقه بالأعلى واضغط <strong>⚡ اختبار</strong> ثم <strong>✓ حفظ</strong> — سيعمل فوراً بسرعة البرق!</li>
         </ol>
+        <div style="margin-top:6px; font-size:11.5px; color:var(--text-muted);">
+          (يدعم التطبيق أيضاً مفاتيح <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer" style="color:var(--info); text-decoration:underline;">Google AI Studio ↗</a> ومفاتيح OpenRouter تلقائياً).
+        </div>
       </div>
     </div>
   </div>

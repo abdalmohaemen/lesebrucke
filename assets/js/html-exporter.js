@@ -1,4 +1,4 @@
-/* LeseBrücke V13.4 Dual-Mode Standalone Single-File HTML Exporter
+/* LeseBrücke V13.5 Dual-Mode Standalone Single-File HTML Exporter
    - Zero startup bloat: fetches CSS, JS, HTML template & SVG images ON DEMAND at export time (works 100% offline via SW cache!)
    - Infinite Self-Replication: also reads inline data-lb-css styles, data-lb-js scripts, and #lbCleanBodyTpl inside Standalone files!
    - Mode 1 (Personal): Full platform + all stories + all personal progress/vocab/SRS/sessions
@@ -188,8 +188,8 @@ window.LBHtmlExporter = (function () {
       : "";
 
     const pageTitle = includeUserState
-      ? "LeseBrücke V13.4 — نسختي الشخصية الأوفلاين"
-      : "LeseBrücke V13.4 — منصة تعلم الألمانية الأوفلاين";
+      ? "LeseBrücke V13.5 — نسختي الشخصية الأوفلاين"
+      : "LeseBrücke V13.5 — منصة تعلم الألمانية الأوفلاين";
 
     return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
