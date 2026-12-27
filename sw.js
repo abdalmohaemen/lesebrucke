@@ -5,7 +5,7 @@
      then swaps atomically upon user clicking "تحديث الآن ↻" (SKIP_WAITING)!
    - bundle-sources.js (~1MB duplicate) completely eliminated from precache! */
 const CACHE_PREFIX = "lesebruecke-pwa-";
-const CACHE_VERSION = "lesebruecke-pwa-v13.3.0";
+const CACHE_VERSION = "lesebruecke-pwa-v13.3.1";
 
 const CRITICAL_ASSETS = [
   "./",
