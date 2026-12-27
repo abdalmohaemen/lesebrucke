@@ -73,6 +73,8 @@ window.LBStorage = (function () {
     drillRecords: { genderBest: 0, genderBestMs: 0, prepBest: 0, prepBestMs: 0, totalRuns: 0 },
     autopilotStats: { completed: 0, totalMinutes: 0 },
     lastUpdatedAt: 0,
+    settingsUpdatedAt: 0,
+    deletedStoryIds: {},
     ankiStats: {
       totalReviews: 0,
       totalSessions: 0,
@@ -135,6 +137,8 @@ window.LBStorage = (function () {
         (rawObj && rawObj.studyStats) || {},
         { sessions: Array.isArray(rawObj && rawObj.studyStats && rawObj.studyStats.sessions) ? rawObj.studyStats.sessions : [] }
       ),
+      settingsUpdatedAt: Number((rawObj && rawObj.settingsUpdatedAt) || 0),
+      deletedStoryIds: (rawObj && rawObj.deletedStoryIds && typeof rawObj.deletedStoryIds === "object") ? rawObj.deletedStoryIds : {},
       customCovers: (rawObj && rawObj.customCovers) || {},
       customStories: Array.isArray(rawObj && rawObj.customStories) ? rawObj.customStories : []
     });
@@ -165,6 +169,8 @@ window.LBStorage = (function () {
       grammarLoggedKeys: st.grammarLoggedKeys,
       grammarStats: st.grammarStats,
       studyStats: st.studyStats,
+      settingsUpdatedAt: st.settingsUpdatedAt || 0,
+      deletedStoryIds: st.deletedStoryIds || {},
       lastUpdatedAt: st.lastUpdatedAt || Date.now()
     };
   }
@@ -631,6 +637,7 @@ window.LBStorage = (function () {
     cur.updatedAt = Date.now();
     state.vocab[uid] = cur;
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return cur;
   }
 
@@ -709,6 +716,7 @@ window.LBStorage = (function () {
       state.srs[uid] = { stabilityDays: 1.5, lastReviewAt: Date.now(), reps: 1, lapses: 0, lastRating: "medium" };
     }
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return state.customVocab[uid];
   }
 
@@ -737,6 +745,7 @@ window.LBStorage = (function () {
       else state.grammarStats[grammarTag].wrong += 1;
     }
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
   }
 
   function clearStoryQuizAnswersForPractice(storyId) {
@@ -844,6 +853,7 @@ window.LBStorage = (function () {
       const existingIdx = state.customStories.findIndex((s) => s.id === storyObj.id);
       if (existingIdx >= 0) state.customStories[existingIdx] = storyObj;
       else state.customStories.push(storyObj);
+      if (state.deletedStoryIds && state.deletedStoryIds[storyObj.id]) delete state.deletedStoryIds[storyObj.id];
       if (!isHydrated) {
         dirtyStoryIdsBeforeHydrate.add(storyObj.id);
         deletedStoryIdsBeforeHydrate.delete(storyObj.id);
@@ -874,12 +884,15 @@ window.LBStorage = (function () {
       if (oIdx >= 0) state.openedStories.splice(oIdx, 1);
     }
     if (!isHydrated) deletedStoryIdsBeforeHydrate.add(storyId);
+    if (!state.deletedStoryIds) state.deletedStoryIds = {};
+    state.deletedStoryIds[storyId] = Date.now();
 
     invalidateWordIndex();
     if (window.indexedDB) {
       deleteStoryFromIdb(storyId).catch(() => {});
     }
     saveMeta(true);
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return true;
   }
 
@@ -1072,6 +1085,7 @@ window.LBStorage = (function () {
     if (!state.srs) state.srs = {};
     state.srs[`phrase::${rec.id}`] = { stabilityDays: 1.5, lastReviewAt: Date.now(), reps: 1, lapses: 0, lastRating: "medium" };
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return rec;
   }
 
@@ -1391,6 +1405,7 @@ window.LBStorage = (function () {
     } else {
       saveMeta();
     }
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return state.srs[uid];
   }
 
@@ -1639,10 +1654,12 @@ window.LBStorage = (function () {
 
   function updateSettings(partial) {
     state.settings = Object.assign({}, state.settings, partial);
+    state.settingsUpdatedAt = Date.now();
     if (partial.longPressAction !== undefined) {
       state.settings.longPressAction = normalizeLongPress(state.settings.longPressAction);
     }
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return state.settings;
   }
 
@@ -1681,6 +1698,30 @@ window.LBStorage = (function () {
 
   // V11.1 Root-Cause Fix: Always include extra stories embedded in Standalone HTML Registry
   // when creating JSON backups or Cloud Sync payloads so no story is EVER lost across versions!
+  function getStateSummaryStats(stObj) {
+    const st = stObj || state;
+    const builtInIds = new Set(window.LeseBrueckeRegistry.getBuiltInStories().map((s) => s.id));
+    const storySet = new Set(builtInIds);
+    (st.customStories || []).forEach((s) => { if (s && s.id) storySet.add(s.id); });
+    const unlockedVocab =
+      Object.values(st.vocab || {}).filter((v) => v && v.solved).length +
+      Object.keys(st.customVocab || {}).length;
+    const totalSec = (st.studyStats && st.studyStats.totalSeconds) || 0;
+    const sessionsCount = (st.studyStats && Array.isArray(st.studyStats.sessions)) ? st.studyStats.sessions.length : 0;
+    const ankiReviews = (st.ankiStats && st.ankiStats.totalReviews) || 0;
+    return {
+      storiesCount: storySet.size,
+      customStoriesCount: (st.customStories || []).length,
+      completedCount: (st.completedStories || []).length,
+      vocabCount: unlockedVocab,
+      phrasesCount: (st.phrases || []).length,
+      totalSec,
+      totalMin: Math.round(totalSec / 60),
+      sessionsCount,
+      ankiReviews
+    };
+  }
+
   function buildPortableStateSnapshot(opts = {}) {
     const snap = JSON.parse(JSON.stringify(state));
     const CORE_IDS = new Set(["story-01", "story-02"]);
@@ -1799,6 +1840,7 @@ window.LBStorage = (function () {
     recordSkillActivity,
     addStudySeconds,
     updateSettings,
+    getStateSummaryStats,
     buildPortableStateSnapshot,
     exportJSON,
     importJSON

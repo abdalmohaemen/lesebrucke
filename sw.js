@@ -1,8 +1,8 @@
-/* LeseBrücke V12.0 Service Worker — GitHub Pages & Full Offline PWA Engine
+/* LeseBrücke V12.1 Service Worker — GitHub Pages & Full Offline PWA Engine
    - Bump CACHE_VERSION whenever deploying a new version to GitHub Pages!
    - Uses relative URLs so sub-path hosting (username.github.io/lesebruecke/) works identically to root. */
 const CACHE_PREFIX = "lesebruecke-pwa-";
-const CACHE_VERSION = "lesebruecke-pwa-v12.0.0";
+const CACHE_VERSION = "lesebruecke-pwa-v12.1.0";
 
 const PRECACHE_ASSETS = [
   "./",

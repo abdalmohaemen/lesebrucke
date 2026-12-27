@@ -1,4 +1,4 @@
-/* LeseBrücke V12.0 Dual-Mode Standalone Single-File HTML Exporter
+/* LeseBrücke V12.1 Dual-Mode Standalone Single-File HTML Exporter
    - Mode 1 (Personal): Full platform + all stories + all personal progress/vocab/SRS/sessions
    - Mode 2 (Clean Share): Full platform + current stories ONLY with 0% progress + isolated storage namespace
      so even testing on your own device opens 100% clean & NEVER touches your personal database! */
@@ -120,8 +120,8 @@ window.LBHtmlExporter = (function () {
       : "";
 
     const pageTitle = includeUserState
-      ? "LeseBrücke V12.0 — نسختي الشخصية الأوفلاين"
-      : "LeseBrücke V12.0 — منصة تعلم الألمانية الأوفلاين";
+      ? "LeseBrücke V12.1 — نسختي الشخصية الأوفلاين"
+      : "LeseBrücke V12.1 — منصة تعلم الألمانية الأوفلاين";
 
     return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">

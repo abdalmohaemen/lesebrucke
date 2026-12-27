@@ -788,6 +788,10 @@ window.LBInsights = (function () {
       sessionSeconds += 1;
       unsavedDelta += 1;
       if (unsavedDelta >= 10) flushTime();
+      if (sessionSeconds > 0 && sessionSeconds % 60 === 0 && window.LBCloudSync && window.LBCloudSync.notifyTimerTick) {
+        flushTime();
+        window.LBCloudSync.notifyTimerTick();
+      }
       updateLiveTimeElements();
     }, 1000);
   }
@@ -826,8 +830,19 @@ window.LBInsights = (function () {
     setTimeout(() => startLoop(), STARTUP_DELAY_MS);
   }
 
+  function syncFromStorage() {
+    unsavedDelta = 0;
+    renderDashboard();
+    updateLiveTimeElements();
+    const fullMount = document.getElementById("fullInsightsContainer");
+    if (fullMount && document.getElementById("view-insights")?.classList.contains("active")) {
+      renderFullInsightsPage();
+    }
+  }
+
   return {
     init,
+    syncFromStorage,
     renderDashboard,
     renderFullInsightsPage,
     saveCurrentSession,

@@ -1,8 +1,8 @@
-/* LeseBrücke V12.0 PWA Lifecycle Manager (Install App, Silent Background Updates, Theme-Color Sync)
+/* LeseBrücke V12.1 PWA Lifecycle Manager (Install App, Silent Background Updates, Theme-Color Sync)
    - Works seamlessly on GitHub Pages (HTTPS) & localhost (127.0.0.1)
    - Gracefully degrades with ZERO errors on file:// or exported Standalone single-file HTML! */
 window.LBPwa = (function () {
-  const APP_VERSION = "12.0.0";
+  const APP_VERSION = "12.1.0";
   let swReg = null;
   let waitingWorker = null;
   let deferredInstallPrompt = null;
