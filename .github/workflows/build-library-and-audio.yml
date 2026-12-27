@@ -11,16 +11,18 @@ on:
       - 'scripts/build_library.py'
   workflow_dispatch:
     inputs:
-      voice:
-        description: 'Microsoft Neural German Voice'
+      voices:
+        description: 'Choose German HD Voices (florian,seraphina = Best Male & Female HD | all = All 4 Voices)'
         required: true
-        default: 'de-DE-KatjaNeural'
+        default: 'florian,seraphina'
         type: choice
         options:
-          - de-DE-KatjaNeural
-          - de-DE-ConradNeural
-          - de-DE-AmalaNeural
-          - de-DE-KillianNeural
+          - florian,seraphina
+          - all
+          - florian
+          - seraphina
+          - conrad
+          - katja
       force_rebuild_audio:
         description: 'Force regenerate ALL existing MP3 + Karaoke timings'
         required: false
@@ -50,12 +52,12 @@ jobs:
       - name: Install Microsoft Neural TTS (edge-tts)
         run: pip install --quiet --upgrade edge-tts
 
-      - name: Build Cloud Catalog, Neural MP3 & Millisecond Karaoke Timings
+      - name: Build Multi-Voice HD Neural MP3, Millisecond Karaoke & Cloud Catalog
         env:
-          INPUT_VOICE: ${{ inputs.voice || 'de-DE-KatjaNeural' }}
+          INPUT_VOICES: ${{ inputs.voices || 'florian,seraphina' }}
           FORCE_AUDIO: ${{ inputs.force_rebuild_audio || false }}
         run: |
-          FLAGS="--voice ${INPUT_VOICE} --auto-bump"
+          FLAGS="--voices ${INPUT_VOICES} --auto-bump"
           if [ "${FORCE_AUDIO}" = "true" ]; then
             FLAGS="${FLAGS} --force-audio"
           fi
@@ -71,7 +73,7 @@ jobs:
             echo "pushed=false" >> "$GITHUB_OUTPUT"
             echo "No changes to commit."
           else
-            git commit -m "chore(library): auto-generate Neural MP3, karaoke timings & catalog"
+            git commit -m "chore(library): auto-generate HD Neural MP3 voices, karaoke & catalog"
             git push
             echo "pushed=true" >> "$GITHUB_OUTPUT"
           fi
