@@ -1880,6 +1880,7 @@ window.LBStorage = (function () {
   }
 
   async function importJSON(jsonString, opts = {}) {
+    if (metaWriteTimer) { clearTimeout(metaWriteTimer); metaWriteTimer = null; }
     const parsed = JSON.parse(jsonString);
     if (!parsed || typeof parsed !== "object" || !parsed.settings) {
       throw new Error("ملف النسخة الاحتياطية غير صالح.");

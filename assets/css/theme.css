@@ -1519,3 +1519,85 @@ body.theme-sepia .pwa-update-banner {
   font-weight: 800;
   color: var(--success);
 }
+
+
+/* =========================================================
+   V12.4 MOBILE HEADER: ZERO CLIPPING + SMOOTH HORIZONTAL SWIPE
+   ========================================================= */
+.header-inner {
+  overflow-x: auto;
+  overflow-y: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  overscroll-behavior-x: contain;
+  touch-action: pan-x pan-y;
+}
+
+.header-inner::-webkit-scrollbar {
+  display: none;
+}
+
+@media (max-width: 780px) {
+  .header-inner {
+    justify-content: flex-start;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .header-actions {
+    margin-inline-start: auto;
+    gap: 5px;
+  }
+}
+
+@media (max-width: 520px) {
+  .header-inner {
+    padding: 0 9px;
+    gap: 6px;
+  }
+
+  .brand-cluster {
+    gap: 6px;
+  }
+
+  .shelf-open-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+
+  .brand {
+    gap: 6px;
+  }
+
+  .brand-mark {
+    width: 28px;
+    height: 28px;
+    font-size: 12px;
+    border-radius: 8px;
+  }
+
+  .brand-text h1 {
+    font-size: 14.5px;
+  }
+
+  .brand-ver {
+    display: none;
+  }
+
+  .header-actions {
+    gap: 4px;
+    padding-inline-end: 2px;
+  }
+
+  .header-actions .icon-btn {
+    width: 32px;
+    height: 32px;
+    border-radius: 9px;
+  }
+
+  .header-actions .ui-ico {
+    width: 17px;
+    height: 17px;
+  }
+}

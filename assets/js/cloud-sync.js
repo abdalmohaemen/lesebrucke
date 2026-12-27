@@ -117,7 +117,7 @@ window.LBCloudSync = (function () {
     copy.lastUpdatedAt = Math.max(Number(copy.lastUpdatedAt || 0), now);
     return {
       schema: "lesebruecke-cloud-v3",
-      appVersion: "12.3",
+      appVersion: "12.4",
       syncedAt: copy.lastUpdatedAt,
       uploadedAt: now,
       state: copy
@@ -510,8 +510,10 @@ window.LBCloudSync = (function () {
       { recentHardWords: Array.from(new Set([...(lAk.recentHardWords || []), ...(rAk.recentHardWords || [])])).slice(0, 25) }
     );
 
-    // 13. Settings & lastResume: newest timestamp wins
-    const useLocalSettings = Number(L.settingsUpdatedAt || 0) >= Number(R.settingsUpdatedAt || 0);
+    // 13. Settings & lastResume: newest timestamp wins (if both 0, prefer remote on fresh device)
+    const lSetAt = Number(L.settingsUpdatedAt || 0);
+    const rSetAt = Number(R.settingsUpdatedAt || 0);
+    const useLocalSettings = lSetAt > rSetAt || (lSetAt === rSetAt && lSetAt > 0);
     const mergedSettings = useLocalSettings
       ? Object.assign({}, R.settings || {}, L.settings || {})
       : Object.assign({}, L.settings || {}, R.settings || {});
