@@ -1,4 +1,4 @@
-/* LeseBrücke V12.1 Detailed Professional AI Pedagogical Sync Engine */
+/* LeseBrücke V12.3 Detailed Professional AI Pedagogical Sync Engine */
 window.LBAiSync = (function () {
   function fmtMins(sec) {
     sec = Math.max(0, Math.floor(sec || 0));
@@ -136,7 +136,7 @@ window.LBAiSync = (function () {
 
     return [
       "================================================================",
-      "  LESEBRÜCKE V12.1 — DETAILED PEDAGOGICAL AI SYNC DOSSIER",
+      "  LESEBRÜCKE V12.3 — DETAILED PEDAGOGICAL AI SYNC DOSSIER",
       "================================================================",
       "",
       "[1. LEARNER METADATA & STUDY VELOCITY]",
@@ -181,7 +181,7 @@ window.LBAiSync = (function () {
       "4. Mark primary target words inline as `[[id|surface]]` (7-10 words depending on level) and provide 20-30 `secondaryVocab` entries (`{ word: conciseArabicMeaning }`).",
       "5. Provide exact 1-to-1 `paragraphTranslationsAr` AND `sentences` (array per paragraph of `{ de, ar, isComplex?, ruleTitle?, chunks?[{part,role}], explanationAr?, miniExercise?{promptDe,promptAr,options,correctIndex,feedbackAr} }`) where `sentences[p]` concatenates cleanly to the clean text of `paragraphs[p]`.",
       "6. Include focused `exercises`: `comprehension` (3), `grammar` (2 cloze + 2 tap-to-order), `transfer` (3-4 new-context sentences).",
-      "7. Output ONE single copy-pasteable JSON array `[storyA, storyB, ...]` ready for direct batch import via LeseBrücke V12.1 `＋` button."
+      "7. Output ONE single copy-pasteable JSON array `[storyA, storyB, ...]` ready for direct batch import via LeseBrücke V12.3 `＋` button."
     ].join("\n");
   }
 
@@ -211,14 +211,14 @@ window.LBAiSync = (function () {
 
     const nextNum = String(stories.length + 1).padStart(2, "0");
     return [
-      `=== LeseBrücke V12.1 COMPACT SYNC ===`,
+      `=== LeseBrücke V12.3 COMPACT SYNC ===`,
       `Stories: ${completed.length}/${stories.length} done | Categories: ${categories}`,
       `Weak Vocab (RECYCLE): ${weak.slice(0, 30).join(", ") || "None"}`,
       `Looked-Up Vocab: ${custom.slice(0, 20).join(" | ") || "None"}`,
       `Mastered (${mastered.length}): ${mastered.slice(0, 25).join(", ") || "None"}`,
       `Grammar: ${grammarLines.slice(0, 12).join(" | ") || "None"}`,
       `Built-in Anki SRS: ${(state.ankiStats && state.ankiStats.totalReviews) || 0} reviews | Hard Leech Words: ${((state.ankiStats && state.ankiStats.recentHardWords) || []).slice(0, 12).join(", ") || "None"}`,
-      `REQUEST: Write next story/stories from story-${nextNum} using LeseBrücke V12.1 JSON array schema (98% rule, secondaryVocab, paragraphTranslationsAr, sentences w/ syntax chunks & miniExercise, exercises).`
+      `REQUEST: Write next story/stories from story-${nextNum} using LeseBrücke V12.3 JSON array schema (98% rule, secondaryVocab, paragraphTranslationsAr, sentences w/ syntax chunks & miniExercise, exercises).`
     ].join("\n");
   }
 
@@ -307,7 +307,7 @@ window.LBAiSync = (function () {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `LeseBruecke-V12.1-Backup-${new Date().toISOString().slice(0, 10)}.json`;
+      a.download = `LeseBruecke-V12.3-Backup-${new Date().toISOString().slice(0, 10)}.json`;
       document.body.appendChild(a);
       a.click();
       a.remove();

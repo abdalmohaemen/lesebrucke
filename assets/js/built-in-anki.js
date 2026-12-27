@@ -102,17 +102,34 @@ window.LBAnkiStudio = (function () {
     const expWords = String(targetRaw || "").trim().split(/\s+/).filter(Boolean);
     const usrWords = String(userRaw || "").trim().split(/\s+/).filter(Boolean);
     const normFn = isGerman ? normalizeGerman : normalizeArabic;
+    const m = expWords.length, n = usrWords.length;
+    const expN = expWords.map(normFn);
+    const usrN = usrWords.map(normFn);
 
-    return expWords.map((ew, i) => {
-      const uw = usrWords[i] || "";
-      const ne = normFn(ew);
-      const nu = normFn(uw);
-      if (nu && nu === ne) return `<span class="diff-ok">${esc(ew)}</span>`;
-      if (nu && similarityRatio(nu, ne) >= 0.72) {
-        return `<span class="diff-exp" title="قريبة جداً من: ${esc(ew)}">${esc(ew)}</span>`;
+    const isClose = (a, b) => !!(a && b && (a === b || similarityRatio(a, b) >= 0.75));
+    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = isClose(expN[i], usrN[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
       }
-      return `${uw ? `<span class="diff-err">${esc(uw)}</span>` : ""}<span class="diff-exp">${esc(ew)}</span>`;
-    }).join(" ");
+    }
+
+    let i = 0, j = 0;
+    const parts = [];
+    while (i < m || j < n) {
+      if (i < m && j < n && isClose(expN[i], usrN[j])) {
+        if (expN[i] === usrN[j]) parts.push(`<span class="diff-ok">${esc(expWords[i])}</span>`);
+        else parts.push(`<span class="diff-exp" title="قريبة جداً من: ${esc(expWords[i])}">${esc(expWords[i])}</span>`);
+        i++; j++;
+      } else if (i < m && (j === n || dp[i + 1][j] >= dp[i][j + 1])) {
+        parts.push(`<span class="diff-exp">${esc(expWords[i])}</span>`);
+        i++;
+      } else {
+        parts.push(`<span class="diff-err">${esc(usrWords[j])}</span>`);
+        j++;
+      }
+    }
+    return parts.join(" ");
   }
 
   /**

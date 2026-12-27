@@ -7,6 +7,20 @@ window.LBStorage = (function () {
   const _NS = window.LB_STORAGE_NAMESPACE ? ("_" + String(window.LB_STORAGE_NAMESPACE).replace(/[^A-Za-z0-9_-]/g, "")) : "";
   const LS_KEY = "lesebruecke_state_v1" + _NS;
   const IDB_NAME = "LeseBrueckeStateDB_v1" + _NS;
+  const DEVICE_ID_KEY = "lesebruecke_device_id_v1";
+
+  function getOrCreateDeviceId() {
+    try {
+      let id = localStorage.getItem(DEVICE_ID_KEY);
+      if (id && id.length >= 6) return id;
+      id = "dev_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 7);
+      localStorage.setItem(DEVICE_ID_KEY, id);
+      return id;
+    } catch (e) {
+      return "dev_fallback";
+    }
+  }
+  const DEVICE_ID = getOrCreateDeviceId();
   const IDB_VERSION = 2;
   const STORE_LEGACY_KV = "kv";
   const STORE_META = "meta";
@@ -75,6 +89,11 @@ window.LBStorage = (function () {
     lastUpdatedAt: 0,
     settingsUpdatedAt: 0,
     deletedStoryIds: {},
+    deletedItems: { stories: {}, phrases: {}, customVocab: {}, sessions: {}, customCovers: {}, mnemonics: {}, completed: {} },
+    mnemonicUpdatedAt: {},
+    coverUpdatedAt: {},
+    completedAt: {},
+    quizResetAt: {},
     ankiStats: {
       totalReviews: 0,
       totalSessions: 0,
@@ -91,13 +110,54 @@ window.LBStorage = (function () {
     quizAnswers: {},
     grammarLoggedKeys: {},
     grammarStats: {},
-    studyStats: { dailySeconds: {}, totalSeconds: 0, sessions: [] },
+    studyStats: { dailySeconds: {}, deviceDailySeconds: {}, totalSeconds: 0, sessions: [] },
     customCovers: {},
     customStories: []
   });
 
   function normalizeLongPress(val) {
     return ["google_popup", "google_app", "manual", "off"].includes(val) ? val : "google_popup";
+  }
+
+  const TOMBSTONE_BUCKETS = ["stories", "phrases", "customVocab", "sessions", "customCovers", "mnemonics", "completed"];
+  const TOMBSTONE_MAX_AGE_MS = 180 * 86400000;
+
+  function normalizeDeletedItems(rawDel, legacyStoryIds) {
+    const out = {};
+    const cutoff = Date.now() - TOMBSTONE_MAX_AGE_MS;
+    TOMBSTONE_BUCKETS.forEach((b) => {
+      out[b] = {};
+      const src = (rawDel && rawDel[b] && typeof rawDel[b] === "object") ? rawDel[b] : {};
+      Object.entries(src).forEach(([k, ts]) => {
+        const n = Number(ts || 0);
+        if (n > cutoff) out[b][k] = n;
+      });
+    });
+    if (legacyStoryIds && typeof legacyStoryIds === "object") {
+      Object.entries(legacyStoryIds).forEach(([sid, ts]) => {
+        const n = Number(ts || 0);
+        if (n > cutoff) out.stories[sid] = Math.max(out.stories[sid] || 0, n);
+      });
+    }
+    return out;
+  }
+
+  function recordDeletionTombstone(bucket, id) {
+    if (!id) return;
+    if (!state.deletedItems) state.deletedItems = normalizeDeletedItems(null, state.deletedStoryIds);
+    if (!state.deletedItems[bucket]) state.deletedItems[bucket] = {};
+    const now = Date.now();
+    state.deletedItems[bucket][id] = now;
+    if (bucket === "stories") {
+      if (!state.deletedStoryIds) state.deletedStoryIds = {};
+      state.deletedStoryIds[id] = now;
+    }
+  }
+
+  function clearDeletionTombstone(bucket, id) {
+    if (!id) return;
+    if (state.deletedItems && state.deletedItems[bucket]) delete state.deletedItems[bucket][id];
+    if (bucket === "stories" && state.deletedStoryIds) delete state.deletedStoryIds[id];
   }
 
   function hydrate(rawObj) {
@@ -133,12 +193,21 @@ window.LBStorage = (function () {
       grammarLoggedKeys: (rawObj && rawObj.grammarLoggedKeys) || {},
       grammarStats: (rawObj && rawObj.grammarStats) || {},
       studyStats: Object.assign(
-        { dailySeconds: {}, totalSeconds: 0, sessions: [] },
+        { dailySeconds: {}, deviceDailySeconds: {}, totalSeconds: 0, sessions: [] },
         (rawObj && rawObj.studyStats) || {},
-        { sessions: Array.isArray(rawObj && rawObj.studyStats && rawObj.studyStats.sessions) ? rawObj.studyStats.sessions : [] }
+        {
+          dailySeconds: (rawObj && rawObj.studyStats && rawObj.studyStats.dailySeconds) || {},
+          deviceDailySeconds: (rawObj && rawObj.studyStats && rawObj.studyStats.deviceDailySeconds) || {},
+          sessions: Array.isArray(rawObj && rawObj.studyStats && rawObj.studyStats.sessions) ? rawObj.studyStats.sessions : []
+        }
       ),
       settingsUpdatedAt: Number((rawObj && rawObj.settingsUpdatedAt) || 0),
       deletedStoryIds: (rawObj && rawObj.deletedStoryIds && typeof rawObj.deletedStoryIds === "object") ? rawObj.deletedStoryIds : {},
+      deletedItems: normalizeDeletedItems(rawObj && rawObj.deletedItems, rawObj && rawObj.deletedStoryIds),
+      mnemonicUpdatedAt: (rawObj && rawObj.mnemonicUpdatedAt && typeof rawObj.mnemonicUpdatedAt === "object") ? rawObj.mnemonicUpdatedAt : {},
+      coverUpdatedAt: (rawObj && rawObj.coverUpdatedAt && typeof rawObj.coverUpdatedAt === "object") ? rawObj.coverUpdatedAt : {},
+      completedAt: (rawObj && rawObj.completedAt && typeof rawObj.completedAt === "object") ? rawObj.completedAt : {},
+      quizResetAt: (rawObj && rawObj.quizResetAt && typeof rawObj.quizResetAt === "object") ? rawObj.quizResetAt : {},
       customCovers: (rawObj && rawObj.customCovers) || {},
       customStories: Array.isArray(rawObj && rawObj.customStories) ? rawObj.customStories : []
     });
@@ -170,7 +239,12 @@ window.LBStorage = (function () {
       grammarStats: st.grammarStats,
       studyStats: st.studyStats,
       settingsUpdatedAt: st.settingsUpdatedAt || 0,
-      deletedStoryIds: st.deletedStoryIds || {},
+      deletedStoryIds: (st.deletedItems && st.deletedItems.stories) || st.deletedStoryIds || {},
+      deletedItems: st.deletedItems || normalizeDeletedItems(null, st.deletedStoryIds),
+      mnemonicUpdatedAt: st.mnemonicUpdatedAt || {},
+      coverUpdatedAt: st.coverUpdatedAt || {},
+      completedAt: st.completedAt || {},
+      quizResetAt: st.quizResetAt || {},
       lastUpdatedAt: st.lastUpdatedAt || Date.now()
     };
   }
@@ -695,6 +769,7 @@ window.LBStorage = (function () {
     const uid = entry.uid || `custom::${entry.storyId}::${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const existing = state.customVocab[uid] || {};
 
+    clearDeletionTombstone("customVocab", uid);
     state.customVocab[uid] = {
       uid,
       storyId: entry.storyId,
@@ -723,7 +798,9 @@ window.LBStorage = (function () {
   function deleteCustomVocab(uid) {
     if (state.customVocab && state.customVocab[uid]) {
       delete state.customVocab[uid];
+      recordDeletionTombstone("customVocab", uid);
       saveMeta();
+      if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
       return true;
     }
     return false;
@@ -735,7 +812,7 @@ window.LBStorage = (function () {
 
   function saveQuizAnswer(storyId, qkey, record, grammarTag) {
     if (!state.quizAnswers[storyId]) state.quizAnswers[storyId] = {};
-    state.quizAnswers[storyId][qkey] = record;
+    state.quizAnswers[storyId][qkey] = Object.assign({}, record, { answeredAt: Date.now() });
 
     const logKey = `${storyId}::${qkey}`;
     if (grammarTag && !state.grammarLoggedKeys[logKey]) {
@@ -749,10 +826,13 @@ window.LBStorage = (function () {
   }
 
   function clearStoryQuizAnswersForPractice(storyId) {
+    if (!state.quizResetAt) state.quizResetAt = {};
+    state.quizResetAt[storyId] = Date.now();
     if (state.quizAnswers && state.quizAnswers[storyId]) {
       delete state.quizAnswers[storyId];
-      saveMeta();
     }
+    saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
   }
 
   function recordGrammarAttempt(tag, isCorrect, uniqueKey) {
@@ -784,8 +864,11 @@ window.LBStorage = (function () {
 
   function setStoryCompleted(storyId, completed) {
     const idx = state.completedStories.indexOf(storyId);
+    if (!state.completedAt) state.completedAt = {};
     if (completed && idx < 0) {
       state.completedStories.push(storyId);
+      state.completedAt[storyId] = Date.now();
+      clearDeletionTombstone("completed", storyId);
       incrementDailyQuest("completedToday", 1);
       saveMeta();
       if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
@@ -793,7 +876,9 @@ window.LBStorage = (function () {
     }
     if (!completed && idx >= 0) {
       state.completedStories.splice(idx, 1);
+      recordDeletionTombstone("completed", storyId);
       saveMeta();
+      if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
       return false;
     }
     return completed;
@@ -809,11 +894,15 @@ window.LBStorage = (function () {
 
   function setCustomCover(storyId, dataUrl) {
     state.customCovers[storyId] = dataUrl;
+    if (!state.coverUpdatedAt) state.coverUpdatedAt = {};
+    state.coverUpdatedAt[storyId] = Date.now();
+    clearDeletionTombstone("customCovers", storyId);
     if (!isHydrated) dirtyCoverIdsBeforeHydrate.add(storyId);
     if (window.indexedDB) {
       writeCoverToIdb(storyId, dataUrl).catch((err) => console.warn("Cover IDB write:", err));
     }
-    mirrorToLocalStorageSafe();
+    saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return true;
   }
 
@@ -821,10 +910,9 @@ window.LBStorage = (function () {
     if (story && state.customCovers[story.id]) return state.customCovers[story.id];
     if (story && story.cover) {
       if (story.cover.startsWith("data:") || story.cover.startsWith("http")) return story.cover;
-      if (window.LB_BUNDLE_SOURCES && window.LB_BUNDLE_SOURCES.images && window.LB_BUNDLE_SOURCES.images[story.cover]) {
-        return story.cover;
-      }
-      if (!window.LB_BUNDLE_SOURCES) {
+      // In Standalone single-file HTML exports, relative asset paths cannot resolve -> use embedded default SVG
+      const isStandaloneFile = !!document.getElementById("lbCleanBodyTpl");
+      if (isStandaloneFile) {
         return window.LB_DEFAULT_COVER || DEFAULT_COVER_SVG;
       }
       return story.cover;
@@ -851,9 +939,10 @@ window.LBStorage = (function () {
       }
       if (!storyObj.category) storyObj.category = "daily";
       const existingIdx = state.customStories.findIndex((s) => s.id === storyObj.id);
+      storyObj.updatedAt = Date.now();
       if (existingIdx >= 0) state.customStories[existingIdx] = storyObj;
       else state.customStories.push(storyObj);
-      if (state.deletedStoryIds && state.deletedStoryIds[storyObj.id]) delete state.deletedStoryIds[storyObj.id];
+      clearDeletionTombstone("stories", storyObj.id);
       if (!isHydrated) {
         dirtyStoryIdsBeforeHydrate.add(storyObj.id);
         deletedStoryIdsBeforeHydrate.delete(storyObj.id);
@@ -884,8 +973,8 @@ window.LBStorage = (function () {
       if (oIdx >= 0) state.openedStories.splice(oIdx, 1);
     }
     if (!isHydrated) deletedStoryIdsBeforeHydrate.add(storyId);
-    if (!state.deletedStoryIds) state.deletedStoryIds = {};
-    state.deletedStoryIds[storyId] = Date.now();
+    recordDeletionTombstone("stories", storyId);
+    recordDeletionTombstone("customCovers", storyId);
 
     invalidateWordIndex();
     if (window.indexedDB) {
@@ -900,10 +989,12 @@ window.LBStorage = (function () {
     const st = (state.customStories || []).find((s) => s.id === storyId);
     if (!st) return false;
     st.category = newCatId;
+    st.updatedAt = Date.now();
     if (window.indexedDB) {
       writeStoriesToIdb([st]).catch(() => {});
     }
-    mirrorToLocalStorageSafe();
+    saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return true;
   }
 
@@ -1036,14 +1127,20 @@ window.LBStorage = (function () {
     const idx = state.studyStats.sessions.findIndex((s) => s.id === sessionId);
     if (idx < 0) return false;
     state.studyStats.sessions.splice(idx, 1);
+    recordDeletionTombstone("sessions", sessionId);
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return true;
   }
 
   function clearAllStudySessions() {
     if (!state.studyStats) return;
+    (state.studyStats.sessions || []).forEach((s) => {
+      if (s && s.id) recordDeletionTombstone("sessions", s.id);
+    });
     state.studyStats.sessions = [];
     saveMeta(true);
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
   }
 
   function getStudySessions() {
@@ -1069,8 +1166,10 @@ window.LBStorage = (function () {
       if (entry.note !== undefined) existing.note = String(entry.note || "").trim();
       existing.updatedAt = Date.now();
       saveMeta();
+      if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
       return existing;
     }
+    clearDeletionTombstone("phrases", "de::" + cleanDe.toLowerCase());
     const rec = {
       id: `phr_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
       storyId: entry.storyId || "",
@@ -1093,8 +1192,14 @@ window.LBStorage = (function () {
     if (!Array.isArray(state.phrases)) return false;
     const idx = state.phrases.findIndex((p) => p.id === id);
     if (idx < 0) return false;
+    const removed = state.phrases[idx];
     state.phrases.splice(idx, 1);
+    recordDeletionTombstone("phrases", id);
+    if (removed && removed.de) {
+      recordDeletionTombstone("phrases", "de::" + removed.de.trim().toLowerCase());
+    }
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return true;
   }
 
@@ -1122,6 +1227,7 @@ window.LBStorage = (function () {
       updatedAt: Date.now()
     };
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return state.writings[storyId];
   }
 
@@ -1453,10 +1559,19 @@ window.LBStorage = (function () {
 
   function saveMnemonic(uid, text) {
     if (!state.mnemonics) state.mnemonics = {};
+    if (!state.mnemonicUpdatedAt) state.mnemonicUpdatedAt = {};
     const clean = String(text || "").trim();
-    if (!clean) delete state.mnemonics[uid];
-    else state.mnemonics[uid] = clean;
+    if (!clean) {
+      delete state.mnemonics[uid];
+      delete state.mnemonicUpdatedAt[uid];
+      recordDeletionTombstone("mnemonics", uid);
+    } else {
+      state.mnemonics[uid] = clean;
+      state.mnemonicUpdatedAt[uid] = Date.now();
+      clearDeletionTombstone("mnemonics", uid);
+    }
     saveMeta();
+    if (window.LBCloudSync) window.LBCloudSync.notifyDataChanged();
     return clean;
   }
 
@@ -1644,12 +1759,26 @@ window.LBStorage = (function () {
 
   function addStudySeconds(dateKey, deltaSec) {
     if (!deltaSec || deltaSec <= 0) return;
-    if (!state.studyStats) state.studyStats = { dailySeconds: {}, totalSeconds: 0, sessions: [] };
+    if (!state.studyStats) state.studyStats = { dailySeconds: {}, deviceDailySeconds: {}, totalSeconds: 0, sessions: [] };
     if (!state.studyStats.dailySeconds) state.studyStats.dailySeconds = {};
-    state.studyStats.dailySeconds[dateKey] = (state.studyStats.dailySeconds[dateKey] || 0) + deltaSec;
-    state.studyStats.totalSeconds = (state.studyStats.totalSeconds || 0) + deltaSec;
+    if (!state.studyStats.deviceDailySeconds) state.studyStats.deviceDailySeconds = {};
+    if (!state.studyStats.deviceDailySeconds[dateKey]) {
+      state.studyStats.deviceDailySeconds[dateKey] = {};
+      // Preserve any legacy pre-V12.2 seconds for today under a legacy bucket so zero time is lost or double-counted!
+      const prevLegacy = Number(state.studyStats.dailySeconds[dateKey] || 0);
+      if (prevLegacy > 0) state.studyStats.deviceDailySeconds[dateKey]["legacy"] = prevLegacy;
+    }
+
+    const dayDevMap = state.studyStats.deviceDailySeconds[dateKey];
+    dayDevMap[DEVICE_ID] = Number(dayDevMap[DEVICE_ID] || 0) + deltaSec;
+
+    const sumDay = Object.values(dayDevMap).reduce((a, b) => a + Number(b || 0), 0);
+    state.studyStats.dailySeconds[dateKey] = Math.max(Number(state.studyStats.dailySeconds[dateKey] || 0) + deltaSec, sumDay);
+    const sumAllDays = Object.values(state.studyStats.dailySeconds).reduce((a, b) => a + Number(b || 0), 0);
+    state.studyStats.totalSeconds = Math.max(Number(state.studyStats.totalSeconds || 0) + deltaSec, sumAllDays);
+
     checkAndAwardDailyCrown(dateKey);
-    saveMeta(); // O(1) meta-only write!
+    saveMeta();
   }
 
   function updateSettings(partial) {
@@ -1767,6 +1896,7 @@ window.LBStorage = (function () {
 
   return {
     DEFAULT_COVER_SVG,
+    DEVICE_ID,
     ready,
     getState: () => state,
     getStorageUsageInfo,

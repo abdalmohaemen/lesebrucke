@@ -11,6 +11,7 @@ window.LBHistory = (function () {
   let viewRestorer = null;
   let currentViewGetter = null;
   let transientCloser = null; // Lightweight tooltips (like secMiniPill) that don't push history
+  let pendingUnwindReplace = null;
 
   function safeReplace(stateObj) {
     try {
@@ -97,13 +98,19 @@ window.LBHistory = (function () {
         return;
       }
       const entry = Object.assign({ id: ++seq, kind: "view", scrollY: 0 }, normalized);
-      if (extraOverlays === 1) {
+      if (extraOverlays <= 1) {
         stack.push(entry);
         safeReplace({ lb: true, kind: "view", id: entry.id });
       } else {
-        // Multiple nested overlays: unwind extras then push clean view
+        // Multiple nested overlays: unwind (extraOverlays - 1) browser entries, then replace remaining slot cleanly!
         stack.push(entry);
-        safeReplace({ lb: true, kind: "view", id: entry.id });
+        pendingUnwindReplace = entry;
+        try {
+          window.history.go(-(extraOverlays - 1));
+        } catch (e) {
+          pendingUnwindReplace = null;
+          safeReplace({ lb: true, kind: "view", id: entry.id });
+        }
       }
       return;
     }
@@ -197,6 +204,12 @@ window.LBHistory = (function () {
   }
 
   function onPopState(e) {
+    if (pendingUnwindReplace) {
+      const target = pendingUnwindReplace;
+      pendingUnwindReplace = null;
+      safeReplace({ lb: true, kind: "view", id: target.id });
+      return;
+    }
     const st = e.state;
 
     // 1. If a lightweight non-history tooltip (e.g. secondary word pill) is open, close it first

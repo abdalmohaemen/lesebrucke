@@ -138,22 +138,38 @@ window.LBScience = (function () {
   }
 
   function buildBtDiff(userText, targetDe) {
-    const expW = targetDe.trim().split(/\s+/);
+    const expW = targetDe.trim() ? targetDe.trim().split(/\s+/) : [];
     const usrW = userText.trim() ? userText.trim().split(/\s+/) : [];
-    let ok = 0;
-    const html = expW.map((ew, i) => {
-      const uw = usrW[i] || "";
-      if (cleanWordCmp(uw) === cleanWordCmp(ew)) {
-        ok++;
-        return `<span class="diff-ok">${esc(ew)}</span>`;
+    const m = expW.length, n = usrW.length;
+    const expL = expW.map((w) => cleanWordCmp(w).toLowerCase());
+    const usrL = usrW.map((w) => cleanWordCmp(w).toLowerCase());
+    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        dp[i][j] = (expL[i] && expL[i] === usrL[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
       }
-      if (cleanWordCmp(uw).toLowerCase() === cleanWordCmp(ew).toLowerCase()) {
-        return `<span class="diff-err">${esc(uw)}</span><span class="diff-exp">${esc(ew)}</span>`;
+    }
+    let i = 0, j = 0, ok = 0;
+    const parts = [];
+    while (i < m || j < n) {
+      if (i < m && j < n && expL[i] && expL[i] === usrL[j]) {
+        if (cleanWordCmp(usrW[j]) === cleanWordCmp(expW[i])) {
+          ok++;
+          parts.push(`<span class="diff-ok">${esc(expW[i])}</span>`);
+        } else {
+          parts.push(`<span class="diff-err">${esc(usrW[j])}</span><span class="diff-exp">${esc(expW[i])}</span>`);
+        }
+        i++; j++;
+      } else if (i < m && (j === n || dp[i + 1][j] >= dp[i][j + 1])) {
+        parts.push(`<span class="diff-exp">${esc(expW[i])}</span>`);
+        i++;
+      } else {
+        parts.push(`<span class="diff-err">${esc(usrW[j])}</span>`);
+        j++;
       }
-      return `${uw ? `<span class="diff-err">${esc(uw)}</span>` : ""}<span class="diff-exp">${esc(ew)}</span>`;
-    }).join(" ");
-    const pct = expW.length ? Math.round((ok / expW.length) * 100) : 0;
-    return { html, pct };
+    }
+    const pct = m ? Math.round((ok / m) * 100) : 0;
+    return { html: parts.join(" "), pct };
   }
 
   function renderBackTransBody() {

@@ -1,24 +1,40 @@
-/* LeseBrücke V12.1 Instant Conflict-Free Cloud Sync Engine (GitHub Secret Gist over HTTPS)
-   ROOT-CAUSE FIXES IN V12.1:
-   1. Zero-Cache Guarantee: Every GET to GitHub API & raw_url uses `cache: "no-store"` + `&_cb=<timestamp>`
-      so neither Chrome nor Fastly CDN can EVER return a stale 60-second cached Gist!
-   2. Conflict-Free Deep Merge (CRDT-style): Never lets an empty/fresh device's auto-timer overwrite your
-      stories, vocabulary, sessions, or study minutes! Unions stories, takes per-day Math.max(dailySeconds),
-      merges vocab/SRS/quizzes/writings/phrases per key, and converges BOTH devices in 1–2 seconds!
-   3. Live Timer Flush: Flushes LBInsights before every push and refreshes LBInsights.syncFromStorage() after every pull!
-   4. Side-by-Side Live Inspector: Shows exact Stories / Words / Minutes on THIS DEVICE vs GITHUB CLOUD + Direct Gist link! */
+/* LeseBrücke V12.2 Production-Grade Conflict-Free Cloud Sync Engine (GitHub Secret Gist over HTTPS)
+   - Full Canonical Dual-FNV1a Hash Diff (detects EVERY edit: writings, mnemonics, covers, lastResume, vocab status, quests, drills)
+   - Timestamp-Aware Unified Tombstones (re-imported stories survive; deleted items NEVER resurrect)
+   - Story Conflict Resolution by `updatedAt` (never by string length)
+   - Per-Device G-Counter Study Time (`deviceDailySeconds`: offline Phone + Laptop minutes ADD UP cleanly!)
+   - In-Flight Dirty Race Guard (`syncDirtyDuringFlight` automatically triggers follow-up sync!)
+   - Zero-Cache GitHub REST + raw_url & XSS-safe UI rendering */
 window.LBCloudSync = (function () {
   const _NS = window.LB_STORAGE_NAMESPACE ? ("_" + String(window.LB_STORAGE_NAMESPACE).replace(/[^A-Za-z0-9_-]/g, "")) : "";
   const AUTH_KEY = "lesebruecke_cloud_auth_v1" + _NS;
   const GIST_FILENAME = "lesebruecke-cloud-sync-v1.json";
   const GIST_DESC = "LeseBrücke Private Cloud Sync (Secret Backup)";
   const API_BASE = "https://api.github.com";
+  const TOMBSTONE_BUCKETS = ["stories", "phrases", "customVocab", "sessions", "customCovers", "mnemonics", "completed"];
+  const TOMBSTONE_MAX_AGE_MS = 180 * 86400000;
 
   let syncing = false;
   let pendingAutoPush = false;
+  let syncDirtyDuringFlight = false;
+  let consecutiveFollowUps = 0;
   let debounceTimer = null;
   let lastVisibilitySyncAt = 0;
-  let lastCloudSummary = null; // { storiesCount, vocabCount, totalMin, sessionsCount, syncedAt, gistUrl, duplicateGists }
+  let lastCloudSummary = null;
+
+  function esc(str) {
+    return String(str || "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  function safeGistUrl(rawUrl) {
+    const u = String(rawUrl || "").trim();
+    return /^https:\/\/gist\.github\.com\/[A-Za-z0-9_.\-\/]+$/.test(u) ? u : "";
+  }
 
   const defaultConfig = () => ({
     token: "",
@@ -77,11 +93,21 @@ window.LBCloudSync = (function () {
     }
   }
 
-  function getLocalPortableState() {
+  function getLocalPortableState(forceIncludeCovers = true) {
     flushLiveTimerSafe();
     return window.LBStorage.buildPortableStateSnapshot
-      ? window.LBStorage.buildPortableStateSnapshot({ includeCovers: cfg.includeCovers !== false })
+      ? window.LBStorage.buildPortableStateSnapshot({ includeCovers: forceIncludeCovers })
       : JSON.parse(JSON.stringify(window.LBStorage.getState()));
+  }
+
+  function stripCoversForExcludedSync(stObj) {
+    const copy = JSON.parse(JSON.stringify(stObj || {}));
+    copy.customCovers = {};
+    copy.coverUpdatedAt = {};
+    if (copy.deletedItems && copy.deletedItems.customCovers) {
+      copy.deletedItems.customCovers = {};
+    }
+    return copy;
   }
 
   function buildCloudPayloadFromState(stateObj) {
@@ -90,8 +116,8 @@ window.LBCloudSync = (function () {
     const now = Date.now();
     copy.lastUpdatedAt = Math.max(Number(copy.lastUpdatedAt || 0), now);
     return {
-      schema: "lesebruecke-cloud-v2",
-      appVersion: "12.1",
+      schema: "lesebruecke-cloud-v3",
+      appVersion: "12.3",
       syncedAt: copy.lastUpdatedAt,
       uploadedAt: now,
       state: copy
@@ -99,53 +125,171 @@ window.LBCloudSync = (function () {
   }
 
   /* =========================================================
-     CONFLICT-FREE CRDT-STYLE DEEP MERGE ENGINE
-     Guarantees ZERO data loss across Phone & Laptop!
+     1. FULL CANONICAL STATE HASH (Zero Blind Spots!)
+     Recursively canonicalizes ALL keys (sorted alphabetically),
+     ignoring ONLY volatile `lastUpdatedAt`, then computes a
+     collision-resistant dual 32-bit FNV-1a hex digest.
      ========================================================= */
+  function canonicalStringify(val, isRoot) {
+    if (val === null || val === undefined) return "null";
+    const t = typeof val;
+    if (t === "number") return Number.isFinite(val) ? String(val) : "null";
+    if (t === "boolean") return val ? "true" : "false";
+    if (t === "string") return JSON.stringify(val);
+    if (Array.isArray(val)) {
+      let out = "[";
+      for (let i = 0; i < val.length; i++) {
+        if (i > 0) out += ",";
+        out += canonicalStringify(val[i], false);
+      }
+      return out + "]";
+    }
+    const keys = Object.keys(val).sort();
+    let out = "{";
+    let first = true;
+    for (let i = 0; i < keys.length; i++) {
+      const k = keys[i];
+      if (isRoot && k === "lastUpdatedAt") continue; // Ignore volatile sync timestamp!
+      if (val[k] === undefined) continue;
+      if (!first) out += ",";
+      first = false;
+      out += JSON.stringify(k) + ":" + canonicalStringify(val[k], false);
+    }
+    return out + "}";
+  }
+
+  function computeCanonicalHash(stateObj) {
+    const s = canonicalStringify(stateObj || {}, true);
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= (c + i) & 0xffff;
+      h2 = Math.imul(h2, 0x85ebca6b);
+    }
+    return `${(h1 >>> 0).toString(16)}-${(h2 >>> 0).toString(16)}-${s.length}`;
+  }
+
+  /* =========================================================
+     2. PRODUCTION CRDT-STYLE DEEP MERGE ENGINE
+     - Unified timestamp-aware tombstones across ALL deletable collections
+     - Re-imported stories survive old tombstones (updatedAt >= delTs)
+     - Story edit conflicts resolved by updatedAt (not string length!)
+     - Per-device offline study seconds ADD UP across Phone & Laptop!
+     ========================================================= */
+  function mergeTombstones(L, R) {
+    const out = {};
+    const cutoff = Date.now() - TOMBSTONE_MAX_AGE_MS;
+    TOMBSTONE_BUCKETS.forEach((b) => {
+      out[b] = {};
+      const srcR = (R.deletedItems && R.deletedItems[b]) || {};
+      const srcL = (L.deletedItems && L.deletedItems[b]) || {};
+      Object.entries(srcR).forEach(([k, ts]) => {
+        const n = Number(ts || 0);
+        if (n > cutoff) out[b][k] = n;
+      });
+      Object.entries(srcL).forEach(([k, ts]) => {
+        const n = Number(ts || 0);
+        if (n > cutoff) out[b][k] = Math.max(out[b][k] || 0, n);
+      });
+    });
+    // Absorb legacy deletedStoryIds from older clients
+    [R.deletedStoryIds, L.deletedStoryIds].forEach((src) => {
+      if (!src || typeof src !== "object") return;
+      Object.entries(src).forEach(([sid, ts]) => {
+        const n = Number(ts || 0);
+        if (n > cutoff) out.stories[sid] = Math.max(out.stories[sid] || 0, n);
+      });
+    });
+    return out;
+  }
+
   function mergeStates(localRaw, remoteRaw) {
     const L = JSON.parse(JSON.stringify(localRaw || {}));
     const R = JSON.parse(JSON.stringify(remoteRaw || {}));
 
-    // 1. Merge deletedStoryIds tombstones (keep latest deletion timestamp per id)
-    const tombstones = Object.assign({}, R.deletedStoryIds || {});
-    Object.entries(L.deletedStoryIds || {}).forEach(([id, ts]) => {
-      tombstones[id] = Math.max(Number(tombstones[id] || 0), Number(ts || 0));
-    });
+    // 1. Merge unified tombstones (all 6 deletable buckets)
+    const tombstones = mergeTombstones(L, R);
 
-    // 2. Merge customStories by ID (Union, excluding tombstoned stories unless re-added later)
+    // 2. Merge customStories by ID using `updatedAt` + timestamp-aware tombstone check!
     const storyMap = new Map();
-    (R.customStories || []).forEach((s) => { if (s && s.id) storyMap.set(s.id, s); });
-    (L.customStories || []).forEach((s) => {
+    const considerStory = (s, isLocal) => {
       if (!s || !s.id) return;
-      if (!storyMap.has(s.id)) {
+      const existing = storyMap.get(s.id);
+      if (!existing) {
         storyMap.set(s.id, s);
-      } else {
-        // Prefer richer or locally edited version
-        const existing = storyMap.get(s.id);
-        const lLen = JSON.stringify(s).length;
-        const rLen = JSON.stringify(existing).length;
-        if (lLen >= rLen) storyMap.set(s.id, s);
+        return;
       }
-    });
-    // Apply tombstones only if story wasn't present on both with newer content
-    Object.entries(tombstones).forEach(([sid, delTs]) => {
-      if (delTs > 0) {
-        const inL = (L.customStories || []).some((s) => s && s.id === sid);
-        const inR = (R.customStories || []).some((s) => s && s.id === sid);
-        // Only remove if one side explicitly deleted it (present on at most one side)
-        if (!(inL && inR)) storyMap.delete(sid);
+      const newTs = Number(s.updatedAt || 0);
+      const oldTs = Number(existing.updatedAt || 0);
+      if (newTs > oldTs || (newTs === oldTs && isLocal)) {
+        storyMap.set(s.id, s);
+      }
+    };
+    (R.customStories || []).forEach((s) => considerStory(s, false));
+    (L.customStories || []).forEach((s) => considerStory(s, true));
+
+    // Delete ONLY if tombstone is strictly NEWER than the story's updatedAt!
+    // (If user re-imported story-03 later, story.updatedAt > delTs -> survives cleanly!)
+    Object.entries(tombstones.stories).forEach(([sid, delTs]) => {
+      const st = storyMap.get(sid);
+      if (!st) return;
+      const storyTs = Number(st.updatedAt || 0);
+      if (delTs > storyTs) {
+        storyMap.delete(sid);
+      } else {
+        // Re-import won -> prune obsolete older tombstone!
+        delete tombstones.stories[sid];
       }
     });
     const mergedStories = Array.from(storyMap.values()).sort((a, b) => (a.order || 999) - (b.order || 999));
 
-    // 3. Merge customCovers (union, keep non-empty)
-    const mergedCovers = Object.assign({}, R.customCovers || {}, L.customCovers || {});
+    // 3. Merge customCovers (timestamp-aware + tombstone-aware!)
+    const mergedCovers = {};
+    const mergedCoverAt = {};
+    const allCoverIds = new Set([...Object.keys(R.customCovers || {}), ...Object.keys(L.customCovers || {})]);
+    allCoverIds.forEach((sid) => {
+      const lAt = Number((L.coverUpdatedAt && L.coverUpdatedAt[sid]) || 0);
+      const rAt = Number((R.coverUpdatedAt && R.coverUpdatedAt[sid]) || 0);
+      const hasL = !!(L.customCovers && L.customCovers[sid]);
+      const hasR = !!(R.customCovers && R.customCovers[sid]);
+      const pickVal = (hasL && (!hasR || lAt >= rAt)) ? L.customCovers[sid] : R.customCovers[sid];
+      const pickAt = (hasL && (!hasR || lAt >= rAt)) ? lAt : rAt;
+      const delTs = Number(tombstones.customCovers[sid] || 0);
+      if (delTs > pickAt) return; // Stays deleted!
+      mergedCovers[sid] = pickVal;
+      if (pickAt > 0) mergedCoverAt[sid] = pickAt;
+      if (delTs > 0) delete tombstones.customCovers[sid];
+    });
 
-    // 4. Merge completedStories & openedStories (Set Union)
-    const mergedCompleted = Array.from(new Set([...(R.completedStories || []), ...(L.completedStories || [])]));
-    const mergedOpened = Array.from(new Set([...(R.openedStories || []), ...(L.openedStories || [])]));
+    // 4. Merge completedStories (timestamp & tombstone aware!) & openedStories
+    const deletedActiveStories = new Set(Object.keys(tombstones.stories).filter((sid) => !storyMap.has(sid)));
+    const mergedCompletedAt = {};
+    const allCompIds = new Set([
+      ...(R.completedStories || []),
+      ...(L.completedStories || []),
+      ...Object.keys(R.completedAt || {}),
+      ...Object.keys(L.completedAt || {})
+    ]);
+    const mergedCompleted = [];
+    allCompIds.forEach((sid) => {
+      if (deletedActiveStories.has(sid)) return;
+      const inL = (L.completedStories || []).includes(sid);
+      const inR = (R.completedStories || []).includes(sid);
+      if (!inL && !inR) return;
+      const compTs = Math.max(Number((L.completedAt && L.completedAt[sid]) || 0), Number((R.completedAt && R.completedAt[sid]) || 0));
+      const delTs = Number(tombstones.completed[sid] || 0);
+      if (delTs > compTs) return; // Explicitly un-completed!
+      mergedCompleted.push(sid);
+      if (compTs > 0) mergedCompletedAt[sid] = compTs;
+      if (delTs > 0) delete tombstones.completed[sid];
+    });
+    const mergedOpened = Array.from(new Set([...(R.openedStories || []), ...(L.openedStories || [])]))
+      .filter((sid) => !deletedActiveStories.has(sid));
 
-    // 5. Merge vocab (per uid: keep solved=true, newer updatedAt, higher mistakes/status)
+    // 5. Merge vocab (per uid: keep solved=true, newer updatedAt for status, max mistakes)
     const mergedVocab = Object.assign({}, R.vocab || {});
     Object.entries(L.vocab || {}).forEach(([uid, lv]) => {
       const rv = mergedVocab[uid];
@@ -157,43 +301,76 @@ window.LBCloudSync = (function () {
       mergedVocab[uid] = pick;
     });
 
-    // 6. Merge customVocab (per uid: newest updatedAt wins)
-    const mergedCustomVocab = Object.assign({}, R.customVocab || {});
-    Object.entries(L.customVocab || {}).forEach(([uid, lv]) => {
-      const rv = mergedCustomVocab[uid];
-      if (!rv || (lv.updatedAt || 0) >= (rv.updatedAt || 0)) mergedCustomVocab[uid] = lv;
+    // 6. Merge customVocab (timestamp-aware + tombstone-aware -> ZERO resurrection!)
+    const mergedCustomVocab = {};
+    const allCvUids = new Set([...Object.keys(R.customVocab || {}), ...Object.keys(L.customVocab || {})]);
+    allCvUids.forEach((uid) => {
+      const lv = L.customVocab && L.customVocab[uid];
+      const rv = R.customVocab && R.customVocab[uid];
+      const pick = (lv && (!rv || (lv.updatedAt || 0) >= (rv.updatedAt || 0))) ? lv : rv;
+      if (!pick) return;
+      const itemTs = Number(pick.updatedAt || 0);
+      const delTs = Number(tombstones.customVocab[uid] || 0);
+      if (delTs > itemTs) return; // Deleted!
+      mergedCustomVocab[uid] = pick;
+      if (delTs > 0) delete tombstones.customVocab[uid];
     });
 
-    // 7. Merge SRS (per uid: higher reps or newer lastReviewAt wins!)
+    // 7. Merge SRS (per uid: newer lastReviewAt wins!)
     const mergedSrs = Object.assign({}, R.srs || {});
     Object.entries(L.srs || {}).forEach(([uid, ls]) => {
       const rs = mergedSrs[uid];
-      if (!rs) { mergedSrs[uid] = ls; return; }
-      if ((ls.lastReviewAt || 0) >= (rs.lastReviewAt || 0)) mergedSrs[uid] = ls;
+      if (!rs || (ls.lastReviewAt || 0) >= (rs.lastReviewAt || 0)) mergedSrs[uid] = ls;
     });
 
-    // 8. Merge Phrases (union by id & normalized German text)
+    // 8. Merge Phrases (tombstone-aware by id & normalized German text -> ZERO resurrection!)
     const phraseByDe = new Map();
-    const addPhrase = (p) => {
+    const considerPhrase = (p) => {
       if (!p || !p.de) return;
+      const normDeKey = "de::" + p.de.trim().toLowerCase();
+      const itemTs = Number(p.updatedAt || p.createdAt || 0);
+      const delTs = Math.max(
+        Number(tombstones.phrases[p.id] || 0),
+        Number(tombstones.phrases[normDeKey] || 0)
+      );
+      if (delTs > itemTs) return; // Explicitly deleted!
       const key = p.de.trim().toLowerCase();
       const prev = phraseByDe.get(key);
-      if (!prev || (p.updatedAt || p.createdAt || 0) >= (prev.updatedAt || prev.createdAt || 0)) {
+      if (!prev || itemTs >= Number(prev.updatedAt || prev.createdAt || 0)) {
         phraseByDe.set(key, p);
       }
+      if (delTs > 0) {
+        delete tombstones.phrases[p.id];
+        delete tombstones.phrases[normDeKey];
+      }
     };
-    (R.phrases || []).forEach(addPhrase);
-    (L.phrases || []).forEach(addPhrase);
+    (R.phrases || []).forEach(considerPhrase);
+    (L.phrases || []).forEach(considerPhrase);
     const mergedPhrases = Array.from(phraseByDe.values()).sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
 
-    // 9. Merge Writings, Mnemonics, StoryFriction
+    // 9. Merge Writings, Mnemonics (tombstone-aware!), StoryFriction
     const mergedWritings = Object.assign({}, R.writings || {});
     Object.entries(L.writings || {}).forEach(([sid, lw]) => {
       const rw = mergedWritings[sid];
       if (!rw || (lw.updatedAt || 0) >= (rw.updatedAt || 0)) mergedWritings[sid] = lw;
     });
 
-    const mergedMnemonics = Object.assign({}, R.mnemonics || {}, L.mnemonics || {});
+    const mergedMnemonics = {};
+    const mergedMnemAt = {};
+    const allMnemUids = new Set([...Object.keys(R.mnemonics || {}), ...Object.keys(L.mnemonics || {})]);
+    allMnemUids.forEach((uid) => {
+      const lAt = Number((L.mnemonicUpdatedAt && L.mnemonicUpdatedAt[uid]) || 0);
+      const rAt = Number((R.mnemonicUpdatedAt && R.mnemonicUpdatedAt[uid]) || 0);
+      const hasL = !!(L.mnemonics && L.mnemonics[uid]);
+      const hasR = !!(R.mnemonics && R.mnemonics[uid]);
+      const pickVal = (hasL && (!hasR || lAt >= rAt)) ? L.mnemonics[uid] : R.mnemonics[uid];
+      const pickAt = (hasL && (!hasR || lAt >= rAt)) ? lAt : rAt;
+      const delTs = Number(tombstones.mnemonics[uid] || 0);
+      if (delTs > pickAt) return; // Cleared!
+      mergedMnemonics[uid] = pickVal;
+      if (pickAt > 0) mergedMnemAt[uid] = pickAt;
+      if (delTs > 0) delete tombstones.mnemonics[uid];
+    });
 
     const mergedFriction = Object.assign({}, R.storyFriction || {});
     Object.entries(L.storyFriction || {}).forEach(([sid, lf]) => {
@@ -205,10 +382,34 @@ window.LBCloudSync = (function () {
       };
     });
 
-    // 10. Merge QuizAnswers, GrammarLoggedKeys & GrammarStats
-    const mergedQuiz = Object.assign({}, R.quizAnswers || {});
-    Object.entries(L.quizAnswers || {}).forEach(([sid, lq]) => {
-      mergedQuiz[sid] = Object.assign({}, mergedQuiz[sid] || {}, lq || {});
+    // 10. Merge QuizAnswers (respects quizResetAt & answeredAt!), GrammarLoggedKeys & GrammarStats
+    const mergedQuizResetAt = {};
+    const allQuizStoryIds = new Set([
+      ...Object.keys(R.quizAnswers || {}),
+      ...Object.keys(L.quizAnswers || {}),
+      ...Object.keys(R.quizResetAt || {}),
+      ...Object.keys(L.quizResetAt || {})
+    ]);
+    const mergedQuiz = {};
+    allQuizStoryIds.forEach((sid) => {
+      if (deletedActiveStories.has(sid)) return;
+      const resetTs = Math.max(Number((R.quizResetAt && R.quizResetAt[sid]) || 0), Number((L.quizResetAt && L.quizResetAt[sid]) || 0));
+      if (resetTs > 0) mergedQuizResetAt[sid] = resetTs;
+
+      const rMap = (R.quizAnswers && R.quizAnswers[sid]) || {};
+      const lMap = (L.quizAnswers && L.quizAnswers[sid]) || {};
+      const allKeys = new Set([...Object.keys(rMap), ...Object.keys(lMap)]);
+      const outMap = {};
+      allKeys.forEach((qk) => {
+        const lv = lMap[qk];
+        const rv = rMap[qk];
+        const pick = (lv && (!rv || Number(lv.answeredAt || 0) >= Number(rv.answeredAt || 0))) ? lv : rv;
+        if (!pick) return;
+        const ansTs = Number(pick.answeredAt || 0);
+        if (resetTs > ansTs) return; // Cleared for practice after this answer was logged!
+        outMap[qk] = pick;
+      });
+      if (Object.keys(outMap).length > 0) mergedQuiz[sid] = outMap;
     });
 
     const mergedGKeys = Object.assign({}, R.grammarLoggedKeys || {}, L.grammarLoggedKeys || {});
@@ -222,20 +423,50 @@ window.LBCloudSync = (function () {
       };
     });
 
-    // 11. Merge StudyStats (PER-DAY MAX -> Empty Device Timer NEVER Wipes Your Minutes!)
-    const lSt = L.studyStats || { dailySeconds: {}, totalSeconds: 0, sessions: [] };
-    const rSt = R.studyStats || { dailySeconds: {}, totalSeconds: 0, sessions: [] };
-    const mergedDaily = Object.assign({}, rSt.dailySeconds || {});
-    Object.entries(lSt.dailySeconds || {}).forEach(([dk, sec]) => {
-      mergedDaily[dk] = Math.max(Number(mergedDaily[dk] || 0), Number(sec || 0));
-    });
-    const sumDaily = Object.values(mergedDaily).reduce((acc, v) => acc + Number(v || 0), 0);
-    const mergedTotalSec = Math.max(sumDaily, Number(lSt.totalSeconds || 0), Number(rSt.totalSeconds || 0));
+    // 11. Merge StudyStats via Per-Device G-Counter (`deviceDailySeconds`)!
+    // Phone 20m offline + Laptop 15m offline on same day = 35m (100% idempotent, never loses time!)
+    const lSt = L.studyStats || { dailySeconds: {}, deviceDailySeconds: {}, totalSeconds: 0, sessions: [] };
+    const rSt = R.studyStats || { dailySeconds: {}, deviceDailySeconds: {}, totalSeconds: 0, sessions: [] };
+    const mergedDeviceDaily = {};
+    const allDays = new Set([
+      ...Object.keys(rSt.dailySeconds || {}),
+      ...Object.keys(lSt.dailySeconds || {}),
+      ...Object.keys(rSt.deviceDailySeconds || {}),
+      ...Object.keys(lSt.deviceDailySeconds || {})
+    ]);
+    const mergedDaily = {};
 
-    // Union saved sessions by ID, sorted newest-first
+    allDays.forEach((dk) => {
+      const rDevs = (rSt.deviceDailySeconds && rSt.deviceDailySeconds[dk]) || {};
+      const lDevs = (lSt.deviceDailySeconds && lSt.deviceDailySeconds[dk]) || {};
+      const devIds = new Set([...Object.keys(rDevs), ...Object.keys(lDevs)]);
+      if (devIds.size > 0) {
+        mergedDeviceDaily[dk] = {};
+        let sumDay = 0;
+        devIds.forEach((did) => {
+          const val = Math.max(Number(rDevs[did] || 0), Number(lDevs[did] || 0));
+          mergedDeviceDaily[dk][did] = val;
+          sumDay += val;
+        });
+        mergedDaily[dk] = Math.max(sumDay, Number((rSt.dailySeconds || {})[dk] || 0), Number((lSt.dailySeconds || {})[dk] || 0));
+      } else {
+        mergedDaily[dk] = Math.max(Number((rSt.dailySeconds || {})[dk] || 0), Number((lSt.dailySeconds || {})[dk] || 0));
+      }
+    });
+
+    const sumDailyAll = Object.values(mergedDaily).reduce((acc, v) => acc + Number(v || 0), 0);
+    const mergedTotalSec = Math.max(sumDailyAll, Number(lSt.totalSeconds || 0), Number(rSt.totalSeconds || 0));
+
+    // Union saved sessions by ID, respecting session deletion tombstones -> ZERO resurrection!
     const sessMap = new Map();
-    (rSt.sessions || []).forEach((s) => { if (s && s.id) sessMap.set(s.id, s); });
-    (lSt.sessions || []).forEach((s) => { if (s && s.id) sessMap.set(s.id, s); });
+    const considerSession = (s) => {
+      if (!s || !s.id) return;
+      const delTs = Number(tombstones.sessions[s.id] || 0);
+      if (delTs > Number(s.endTs || s.startTs || 0)) return; // Deleted!
+      sessMap.set(s.id, s);
+    };
+    (rSt.sessions || []).forEach(considerSession);
+    (lSt.sessions || []).forEach(considerSession);
     const mergedSessions = Array.from(sessMap.values())
       .sort((a, b) => (b.endTs || b.startTs || 0) - (a.endTs || a.startTs || 0))
       .slice(0, 200);
@@ -279,7 +510,7 @@ window.LBCloudSync = (function () {
       { recentHardWords: Array.from(new Set([...(lAk.recentHardWords || []), ...(rAk.recentHardWords || [])])).slice(0, 25) }
     );
 
-    // 13. Settings & lastResume: keep whichever was updated more recently
+    // 13. Settings & lastResume: newest timestamp wins
     const useLocalSettings = Number(L.settingsUpdatedAt || 0) >= Number(R.settingsUpdatedAt || 0);
     const mergedSettings = useLocalSettings
       ? Object.assign({}, R.settings || {}, L.settings || {})
@@ -293,6 +524,7 @@ window.LBCloudSync = (function () {
       settings: mergedSettings,
       settingsUpdatedAt: Math.max(Number(L.settingsUpdatedAt || 0), Number(R.settingsUpdatedAt || 0)),
       completedStories: mergedCompleted,
+      completedAt: mergedCompletedAt,
       openedStories: mergedOpened,
       vocab: mergedVocab,
       customVocab: mergedCustomVocab,
@@ -305,21 +537,26 @@ window.LBCloudSync = (function () {
       ankiStats: mergedAnki,
       srs: mergedSrs,
       mnemonics: mergedMnemonics,
+      mnemonicUpdatedAt: mergedMnemAt,
       storyFriction: mergedFriction,
       dailyQuests: mergedQuests,
       streakShields: mergedShields,
       skillActivity: mergedSkill,
       drillRecords: mergedDrills,
       quizAnswers: mergedQuiz,
+      quizResetAt: mergedQuizResetAt,
       grammarLoggedKeys: mergedGKeys,
       grammarStats: mergedGStats,
       studyStats: {
         dailySeconds: mergedDaily,
+        deviceDailySeconds: mergedDeviceDaily,
         totalSeconds: mergedTotalSec,
         sessions: mergedSessions
       },
-      deletedStoryIds: tombstones,
+      deletedStoryIds: tombstones.stories,
+      deletedItems: tombstones,
       customCovers: mergedCovers,
+      coverUpdatedAt: mergedCoverAt,
       customStories: mergedStories,
       lastUpdatedAt: Math.max(Number(L.lastUpdatedAt || 0), Number(R.lastUpdatedAt || 0), Date.now())
     };
@@ -371,19 +608,16 @@ window.LBCloudSync = (function () {
     const userJson = await userRes.json();
     cfg.userLogin = (userJson && userJson.login) || "";
 
-    // Always list user's gists (fresh, no-store!) so we detect if multiple gists exist and pick the freshest!
     const listRes = await ghFetch(`${API_BASE}/gists?per_page=100`);
     const gists = await listRes.json();
     const matching = Array.isArray(gists)
       ? gists.filter((g) => g && g.files && g.files[GIST_FILENAME])
       : [];
 
-    // Sort matching gists by updated_at DESC so the newest one always wins!
     matching.sort((a, b) => new Date(b.updated_at || 0).getTime() - new Date(a.updated_at || 0).getTime());
 
     let targetId = cfg.gistId;
     if (targetId && !matching.some((g) => g.id === targetId)) {
-      // Saved gistId wasn't found in list — verify directly in case user has >100 gists
       try {
         const checkRes = await ghFetch(`${API_BASE}/gists/${encodeURIComponent(targetId)}`);
         const checkObj = await checkRes.json();
@@ -418,7 +652,6 @@ window.LBCloudSync = (function () {
     const fileObj = gistObj.files[GIST_FILENAME];
     let rawText = fileObj.content || "";
 
-    // Critical: For >1MB Gists, fetch raw_url with cache-buster + no-store!
     if (fileObj.truncated && fileObj.raw_url) {
       const rawRes = await fetch(addCacheBuster(fileObj.raw_url), { cache: "no-store" });
       if (!rawRes.ok) throw new Error("تعذّر قراءة ملف المزامنة الكبير من GitHub raw_url.");
@@ -457,26 +690,36 @@ window.LBCloudSync = (function () {
     cfg.lastSyncAt = Date.now();
     cfg.lastSyncDir = "push";
     cfg.lastError = "";
-    pendingAutoPush = false;
+    if (!syncDirtyDuringFlight) pendingAutoPush = false;
     saveConfig();
 
     const stats = window.LBStorage.getStateSummaryStats(payload.state);
     lastCloudSummary = Object.assign({}, stats, {
       syncedAt: payload.syncedAt,
-      gistUrl: (saved && saved.html_url) || (cfg.gistId ? `https://gist.github.com/${cfg.gistId}` : ""),
+      gistUrl: safeGistUrl((saved && saved.html_url) || (cfg.gistId ? `https://gist.github.com/${cfg.gistId}` : "")),
       duplicateGists: 0
     });
 
     return { action: "push", bytes: contentStr.length, gistId: cfg.gistId, stats };
   }
 
-  async function applyStateLocally(incomingState, preserveTs) {
-    const finalTs = Number(preserveTs || incomingState.lastUpdatedAt || Date.now());
-    incomingState.lastUpdatedAt = finalTs;
+  async function applyStateLocally(incomingState, preserveTs, preservedLocalCovers = null) {
+    const toApply = JSON.parse(JSON.stringify(incomingState));
+    const finalTs = Number(preserveTs || toApply.lastUpdatedAt || Date.now());
+    toApply.lastUpdatedAt = finalTs;
 
-    await window.LBStorage.importJSON(JSON.stringify(incomingState), { preserveTimestamp: finalTs });
+    // P0 Guard: When user disabled syncing custom covers, NEVER wipe this device's local customCovers!
+    if (cfg.includeCovers === false && preservedLocalCovers) {
+      toApply.customCovers = preservedLocalCovers.customCovers || {};
+      toApply.coverUpdatedAt = preservedLocalCovers.coverUpdatedAt || {};
+      if (preservedLocalCovers.deletedCustomCovers) {
+        if (!toApply.deletedItems) toApply.deletedItems = {};
+        toApply.deletedItems.customCovers = preservedLocalCovers.deletedCustomCovers;
+      }
+    }
 
-    // Immediately repaint ALL views & live timer elements across the entire platform!
+    await window.LBStorage.importJSON(JSON.stringify(toApply), { preserveTimestamp: finalTs });
+
     window.LBApp.applySettings();
     if (window.LBInsights && window.LBInsights.syncFromStorage) {
       window.LBInsights.syncFromStorage();
@@ -491,25 +734,9 @@ window.LBCloudSync = (function () {
     if (window.LBFlow) window.LBFlow.renderHomeFlowStrip();
   }
 
-  function stateSignatureForDiff(st) {
-    // Lightweight signature to detect whether merged state actually differs from local or remote
-    const s = window.LBStorage.getStateSummaryStats(st);
-    return JSON.stringify({
-      stories: (st.customStories || []).map((x) => x.id).sort(),
-      done: (st.completedStories || []).slice().sort(),
-      sec: s.totalSec,
-      vocab: s.vocabCount,
-      phrases: s.phrasesCount,
-      sess: s.sessionsCount,
-      anki: s.ankiReviews,
-      quizKeys: Object.keys(st.grammarLoggedKeys || {}).length,
-      settingsAt: st.settingsUpdatedAt || 0
-    });
-  }
-
   /**
-   * Instant Conflict-Free Cloud Sync
-   * direction: "smart" (Deep Merge Both Ways!) | "force_push" | "force_pull"
+   * Instant Conflict-Free Cloud Sync with In-Flight Dirty Race Guard
+   * direction: "smart" (Full-Hash Deep Merge) | "force_push" | "force_pull"
    */
   async function syncNow(opts = {}) {
     const silent = !!opts.silent;
@@ -531,30 +758,42 @@ window.LBCloudSync = (function () {
       return { ok: false, reason: "offline" };
     }
 
-    if (syncing) return { ok: false, reason: "busy" };
+    if (syncing) {
+      // Never silently drop edits that arrive while a sync is in-flight!
+      syncDirtyDuringFlight = true;
+      pendingAutoPush = true;
+      return { ok: false, reason: "busy_queued" };
+    }
+
     syncing = true;
+    syncDirtyDuringFlight = false;
     cfg.lastError = "";
     updateAllCloudUI();
 
     try {
-      // Ensure IndexedDB is fully hydrated before reading local state!
       if (window.LBStorage && window.LBStorage.ready) await window.LBStorage.ready();
 
-      const localState = getLocalPortableState();
+      const localFullState = getLocalPortableState(true);
+      const preservedLocalCovers = {
+        customCovers: JSON.parse(JSON.stringify(localFullState.customCovers || {})),
+        coverUpdatedAt: JSON.parse(JSON.stringify(localFullState.coverUpdatedAt || {})),
+        deletedCustomCovers: JSON.parse(JSON.stringify((localFullState.deletedItems && localFullState.deletedItems.customCovers) || {}))
+      };
+      const localForSync = cfg.includeCovers === false ? stripCoversForExcludedSync(localFullState) : localFullState;
+
       const { gistObj, duplicateCount } = await verifyUserAndAutoDiscoverGist();
       const remotePayload = gistObj ? await readPayloadFromGistObject(gistObj) : null;
 
       if (remotePayload && remotePayload.state) {
         lastCloudSummary = Object.assign({}, window.LBStorage.getStateSummaryStats(remotePayload.state), {
           syncedAt: remotePayload.syncedAt || remotePayload.state.lastUpdatedAt || 0,
-          gistUrl: (gistObj && gistObj.html_url) || (cfg.gistId ? `https://gist.github.com/${cfg.gistId}` : ""),
+          gistUrl: safeGistUrl((gistObj && gistObj.html_url) || (cfg.gistId ? `https://gist.github.com/${cfg.gistId}` : "")),
           duplicateGists: duplicateCount
         });
       }
 
-      // MODE A: Explicit Force Push (Local overwrites Cloud)
       if (direction === "force_push") {
-        const res = await pushStateToGist(localState, cfg.gistId);
+        const res = await pushStateToGist(localForSync, cfg.gistId);
         if (!silent) {
           if (window.LBSfx) window.LBSfx.playCorrect();
           window.LBApp.showToast(`⬆️ تم رفع نسختك للسحابة (${res.stats.storiesCount} قصص • ${res.stats.vocabCount} كلمة • ${res.stats.totalMin} د) ✓`);
@@ -562,14 +801,13 @@ window.LBCloudSync = (function () {
         return { ok: true, action: "push", stats: res.stats };
       }
 
-      // MODE B: Explicit Force Pull (Cloud overwrites Local)
       if (direction === "force_pull") {
         if (!remotePayload || !remotePayload.state) throw new Error("لا توجد بيانات محفوظة على السحابة لسحبها بعد.");
-        await applyStateLocally(remotePayload.state, remotePayload.syncedAt);
+        await applyStateLocally(remotePayload.state, remotePayload.syncedAt, preservedLocalCovers);
         cfg.lastSyncAt = Date.now();
         cfg.lastSyncDir = "pull";
         cfg.lastError = "";
-        pendingAutoPush = false;
+        if (!syncDirtyDuringFlight) pendingAutoPush = false;
         saveConfig();
         const st = window.LBStorage.getStateSummaryStats();
         if (!silent) {
@@ -579,10 +817,9 @@ window.LBCloudSync = (function () {
         return { ok: true, action: "pull", stats: st };
       }
 
-      // MODE C: SMART CONFLICT-FREE DEEP MERGE!
+      // SMART FULL-HASH CONFLICT-FREE DEEP MERGE
       if (!remotePayload || !remotePayload.state) {
-        // First time ever -> create Secret Gist & push!
-        const res = await pushStateToGist(localState, cfg.gistId);
+        const res = await pushStateToGist(localForSync, cfg.gistId);
         if (!silent) {
           if (window.LBSfx) window.LBSfx.playCorrect();
           window.LBApp.showToast(`☁️ تم إنشاء Secret Gist خاص ورفع بياناتك (${res.stats.storiesCount} قصص • ${res.stats.vocabCount} كلمة • ${res.stats.totalMin} د) ✓`);
@@ -590,16 +827,17 @@ window.LBCloudSync = (function () {
         return { ok: true, action: "push", stats: res.stats };
       }
 
-      const merged = mergeStates(localState, remotePayload.state);
-      const localSig = stateSignatureForDiff(localState);
-      const remoteSig = stateSignatureForDiff(remotePayload.state);
-      const mergedSig = stateSignatureForDiff(merged);
+      const remoteForSync = cfg.includeCovers === false ? stripCoversForExcludedSync(remotePayload.state) : remotePayload.state;
+      const merged = mergeStates(localForSync, remoteForSync);
+      const localHash = computeCanonicalHash(localForSync);
+      const remoteHash = computeCanonicalHash(remoteForSync);
+      const mergedHash = computeCanonicalHash(merged);
 
-      const needLocalApply = mergedSig !== localSig;
-      const needRemotePush = mergedSig !== remoteSig || pendingAutoPush;
+      const needLocalApply = mergedHash !== localHash;
+      const needRemotePush = mergedHash !== remoteHash || pendingAutoPush;
 
       if (needLocalApply) {
-        await applyStateLocally(merged, merged.lastUpdatedAt);
+        await applyStateLocally(merged, merged.lastUpdatedAt, preservedLocalCovers);
       }
 
       if (needRemotePush) {
@@ -608,7 +846,7 @@ window.LBCloudSync = (function () {
         cfg.lastSyncAt = Date.now();
         cfg.lastSyncDir = needLocalApply ? "pull" : "up_to_date";
         cfg.lastError = "";
-        pendingAutoPush = false;
+        if (!syncDirtyDuringFlight) pendingAutoPush = false;
         saveConfig();
       }
 
@@ -620,7 +858,6 @@ window.LBCloudSync = (function () {
           : (needLocalApply ? "تم سحب التحديثات من السحابة" : (needRemotePush ? "تم رفع التحديثات للسحابة" : "بياناتك متزامنة ومُحدّثة بالفعل"));
         window.LBApp.showToast(`☁️ ${verb} (${finalStats.storiesCount} قصص • ${finalStats.vocabCount} كلمة • ${finalStats.totalMin} د) ✓`);
       } else if (needLocalApply) {
-        // Subtle notification even during background sync when fresh data arrives from the other device!
         window.LBApp.showToast(`☁️ تم تحديث بياناتك تلقائياً من السحابة (${finalStats.storiesCount} قصص • ${finalStats.totalMin} د) ✓`);
       }
       return { ok: true, action: needLocalApply && needRemotePush ? "merge" : (needLocalApply ? "pull" : (needRemotePush ? "push" : "up_to_date")), stats: finalStats };
@@ -632,29 +869,45 @@ window.LBCloudSync = (function () {
     } finally {
       syncing = false;
       updateAllCloudUI();
+      // If user edited anything WHILE this sync was in-flight, flush it automatically right away!
+      if (syncDirtyDuringFlight && navigator.onLine && isConfigured() && consecutiveFollowUps < 3) {
+        consecutiveFollowUps++;
+        setTimeout(() => syncNow({ silent: true, direction: "smart" }), 500);
+      } else {
+        consecutiveFollowUps = 0;
+      }
     }
   }
 
-  // Triggered automatically on ANY meaningful data change (2.5s debounce -> feels instant!)
   function notifyDataChanged() {
     if (!isConfigured() || !cfg.autoSync || !cfg.syncOnSession) return;
-    if (!navigator.onLine) {
-      pendingAutoPush = true;
+    pendingAutoPush = true;
+    if (syncing) {
+      syncDirtyDuringFlight = true;
       updateAllCloudUI();
       return;
     }
-    pendingAutoPush = true;
+    if (!navigator.onLine) {
+      updateAllCloudUI();
+      return;
+    }
     clearTimeout(debounceTimer);
     debounceTimer = setTimeout(() => {
-      if (!syncing && navigator.onLine) {
-        syncNow({ silent: true, direction: "smart" });
+      if (!navigator.onLine) return;
+      if (syncing) {
+        syncDirtyDuringFlight = true;
+        return;
       }
+      syncNow({ silent: true, direction: "smart" });
     }, 2500);
   }
 
-  // Triggered every 60s of active reading so study timer stays synced live!
   function notifyTimerTick() {
-    if (!isConfigured() || !cfg.autoSync || !navigator.onLine || syncing) return;
+    if (!isConfigured() || !cfg.autoSync || !navigator.onLine) return;
+    if (syncing) {
+      syncDirtyDuringFlight = true;
+      return;
+    }
     syncNow({ silent: true, direction: "smart" });
   }
 
@@ -664,13 +917,14 @@ window.LBCloudSync = (function () {
     const localSt = window.LBStorage.getStateSummaryStats ? window.LBStorage.getStateSummaryStats() : null;
     if (!localSt) return;
 
+    const cleanUrl = lastCloudSummary ? safeGistUrl(lastCloudSummary.gistUrl) : "";
     const remoteHtml = lastCloudSummary
       ? `
         <div class="diag-cell" style="border-color:var(--info-border);">
           <small>☁️ على السحابة (GitHub Gist)</small>
           <strong class="ltr-isolate num-tab">${lastCloudSummary.storiesCount} قصص • ${lastCloudSummary.vocabCount} كلمة • ${lastCloudSummary.totalMin} د</strong>
           <div style="font-size:10.8px; color:var(--text-muted); margin-top:3px;">
-            ${lastCloudSummary.gistUrl ? `<a href="${lastCloudSummary.gistUrl}" target="_blank" rel="noopener noreferrer" style="color:var(--info); text-decoration:underline;">عرض الملف السري على GitHub ↗</a>` : ""}
+            ${cleanUrl ? `<a href="${esc(cleanUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--info); text-decoration:underline;">عرض الملف السري على GitHub ↗</a>` : ""}
             ${lastCloudSummary.duplicateGists > 0 ? ` • <span style="color:var(--warning);">تنبيه: يوجد ${lastCloudSummary.duplicateGists + 1} ملفات Gist (تم اختيار الأحدث)</span>` : ""}
           </div>
         </div>
@@ -779,12 +1033,15 @@ window.LBCloudSync = (function () {
     updateAllCloudUI();
   }
 
-  function openCloudModal() {
+  function openCloudModal(replaceFromOverlayName = null) {
     populateModalFields();
     const modal = document.getElementById("cloudSyncModal");
     if (modal) {
       modal.classList.add("open");
-      if (window.LBHistory) window.LBHistory.pushOverlay("cloudSyncModal");
+      if (window.LBHistory) {
+        if (replaceFromOverlayName) window.LBHistory.replaceOverlay(replaceFromOverlayName, "cloudSyncModal");
+        else window.LBHistory.pushOverlay("cloudSyncModal");
+      }
     }
   }
 
@@ -801,6 +1058,7 @@ window.LBCloudSync = (function () {
     if (!confirm("هل تريد فصل حساب GitHub وحذف التوكن من هذا الجهاز؟ (لن تُحذف بياناتك المحلية أو ملف الـ Gist على GitHub)")) return;
     cfg = defaultConfig();
     pendingAutoPush = false;
+    syncDirtyDuringFlight = false;
     lastCloudSummary = null;
     try { localStorage.removeItem(AUTH_KEY); } catch (e) {}
     populateModalFields();
@@ -809,20 +1067,21 @@ window.LBCloudSync = (function () {
 
   function init() {
     const hdrBtn = document.getElementById("headerCloudSyncBtn");
-    if (hdrBtn) hdrBtn.addEventListener("click", openCloudModal);
+    if (hdrBtn) hdrBtn.addEventListener("click", () => openCloudModal(null));
 
     const panelSyncBtn = document.getElementById("cloudSyncNowBtn");
     if (panelSyncBtn) panelSyncBtn.addEventListener("click", () => syncNow({ silent: false, direction: "smart" }));
 
     const panelCfgBtn = document.getElementById("cloudOpenConfigBtn");
-    if (panelCfgBtn) panelCfgBtn.addEventListener("click", openCloudModal);
+    if (panelCfgBtn) panelCfgBtn.addEventListener("click", () => openCloudModal(null));
 
+    // Clean atomic overlay transition from Settings -> Cloud Modal (zero setTimeout hack!)
     const settingsCloudBtn = document.getElementById("settingsOpenCloudBtn");
     if (settingsCloudBtn) {
       settingsCloudBtn.addEventListener("click", () => {
-        const closeSet = document.getElementById("closeSettingsBtn");
-        if (closeSet) closeSet.click();
-        setTimeout(openCloudModal, 60);
+        const settingsModal = document.getElementById("settingsModal");
+        if (settingsModal) settingsModal.classList.remove("open");
+        openCloudModal("settings");
       });
     }
 
@@ -876,7 +1135,6 @@ window.LBCloudSync = (function () {
       }
     }
 
-    // Reconnect auto-sync
     window.addEventListener("online", () => {
       updateAllCloudUI();
       if (isConfigured() && cfg.autoSync) {
@@ -885,7 +1143,6 @@ window.LBCloudSync = (function () {
     });
     window.addEventListener("offline", updateAllCloudUI);
 
-    // Tab-Return Instant Sync: Switching from Phone to Laptop pulls latest changes within ~1.5s!
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible" && isConfigured() && cfg.autoSync && cfg.syncOnOpen && navigator.onLine) {
         const now = Date.now();
@@ -898,7 +1155,6 @@ window.LBCloudSync = (function () {
 
     updateAllCloudUI();
 
-    // Auto-sync right after startup IndexedDB hydration
     if (isConfigured() && cfg.autoSync && cfg.syncOnOpen && navigator.onLine) {
       const triggerOpenSync = () => {
         lastVisibilitySyncAt = Date.now();
@@ -918,6 +1174,7 @@ window.LBCloudSync = (function () {
     notifyDataChanged,
     notifyTimerTick,
     mergeStates,
+    computeCanonicalHash,
     openCloudModal,
     closeCloudModal,
     updateAllCloudUI,

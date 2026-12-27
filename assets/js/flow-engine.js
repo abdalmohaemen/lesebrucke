@@ -86,10 +86,10 @@ window.LBFlow = (function () {
   const COMPOUND_PARTS = {
     armband: "سوار/معصم", uhr: "ساعة", fenster: "نافذة", bank: "حافة/مقعد",
     morgen: "صباح", kaffee: "قهوة", seiten: "جانبي", straße: "شارع", seite: "جانب",
-    holz: "خشب", wand: "حائط", regen: "مطر", schirm: "مظلة", hand: "يد", tuch: "قماش/منشفة",
+    holz: "خشب", wand: "حائط", regen: "مطر", schirm: "مظلة/شاشة/حاجب", hand: "يد", tuch: "قماش/منشفة",
     notiz: "ملاحظة", buch: "كتاب", wohnung: "شقة", wohn: "سكن", tür: "باب", zimmer: "غرفة",
     kranken: "مرضى", haus: "بيت", bogen: "قوس", visiten: "زيارة/تعريف", karte: "بطاقة",
-    schreib: "كتابة", tisch: "طاولة", bild: "صورة", schirm: "شاشة/حاجب",
+    schreib: "كتابة", tisch: "طاولة", bild: "صورة",
     telefon: "هاتف", nummer: "رقم", wochen: "أسبوع", ende: "نهاية",
     wert: "قيمة", voll: "مليء", leicht: "خفيف/سهل", ruhe: "هدوء",
     dank: "شكر", fall: "سقوط/حالة", merk: "ملاحظة/حفظ", prüf: "فحص",

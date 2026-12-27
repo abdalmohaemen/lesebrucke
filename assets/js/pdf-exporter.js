@@ -14,10 +14,63 @@ window.LBPdf = (function () {
   function resolveInlineCover(story) {
     const cover = window.LBStorage.getStoryCover(story);
     if (cover && cover.startsWith("data:")) return cover;
-    if (window.LB_BUNDLE_SOURCES && window.LB_BUNDLE_SOURCES.images && window.LB_BUNDLE_SOURCES.images[cover]) {
-      return window.LB_BUNDLE_SOURCES.images[cover];
-    }
     return cover || window.LBStorage.DEFAULT_COVER_SVG;
+  }
+
+  async function resolvePdfCssForSheet() {
+    const inlineStyle = document.querySelector('style[data-lb-css="pdf"]');
+    if (inlineStyle && inlineStyle.textContent.trim()) return inlineStyle.textContent;
+    try {
+      const res = await fetch("./assets/css/pdf.css");
+      if (res && res.ok) return await res.text();
+    } catch (e) {}
+    try {
+      for (const sheet of Array.from(document.styleSheets || [])) {
+        if (sheet.href && sheet.href.includes("pdf.css")) {
+          return Array.from(sheet.cssRules || []).map((r) => r.cssText).join("\n");
+        }
+      }
+    } catch (e) {}
+    return "";
+  }
+
+  async function inlineRelativeImagesInHtml(htmlStr) {
+    const srcMatches = Array.from(htmlStr.matchAll(/<img[^>]+src="([^"]+)"/gi));
+    const uniqueRel = Array.from(new Set(
+      srcMatches
+        .map((m) => m[1])
+        .filter((s) => s && !s.startsWith("data:") && !s.startsWith("http://") && !s.startsWith("https://"))
+    ));
+    if (!uniqueRel.length) return htmlStr;
+
+    const replacements = new Map();
+    await Promise.all(uniqueRel.map(async (relPath) => {
+      try {
+        const fetchUrl = relPath.startsWith("./") ? relPath : `./${relPath}`;
+        const res = await fetch(fetchUrl);
+        if (!res || !res.ok) return;
+        const ctype = (res.headers.get("content-type") || "").toLowerCase();
+        if (relPath.toLowerCase().endsWith(".svg") || ctype.includes("svg")) {
+          const svgText = await res.text();
+          replacements.set(relPath, "data:image/svg+xml;charset=utf-8," + encodeURIComponent(svgText));
+        } else {
+          const blob = await res.blob();
+          const dataUrl = await new Promise((resolve) => {
+            const r = new FileReader();
+            r.onload = () => resolve(String(r.result || ""));
+            r.onerror = () => resolve("");
+            r.readAsDataURL(blob);
+          });
+          if (dataUrl) replacements.set(relPath, dataUrl);
+        }
+      } catch (e) {}
+    }));
+
+    let out = htmlStr;
+    replacements.forEach((dataUri, relPath) => {
+      out = out.split(`src="${relPath}"`).join(`src="${dataUri}"`);
+    });
+    return out;
   }
 
   function buildSecondaryLookup(secObj) {
@@ -420,18 +473,25 @@ window.LBPdf = (function () {
     window.print();
   }
 
-  function downloadPrintableHtmlSheet() {
-    const docHtml = buildDocumentHtml();
-    if (!docHtml) {
+  async function downloadPrintableHtmlSheet() {
+    const rawDocHtml = buildDocumentHtml();
+    if (!rawDocHtml) {
       window.LBApp.showToast("اختر قصة واحدة على الأقل أولاً.");
       return;
     }
-    const opts = collectOptions();
-    const isDark = opts.mode === "pro" && opts.palette === "palette-dark";
-    const pdfCssText = (window.LB_BUNDLE_SOURCES && window.LB_BUNDLE_SOURCES.css && window.LB_BUNDLE_SOURCES.css.pdf)
-      || (document.querySelector('style[data-lb-css="pdf"]') ? document.querySelector('style[data-lb-css="pdf"]').textContent : "");
+    const btn = document.getElementById("pdfDownloadSheetBtn");
+    const origLabel = btn ? btn.textContent : "";
+    if (btn) { btn.disabled = true; btn.textContent = "⏳ جارٍ تجهيز صفحة الطباعة..."; }
 
-    const sheet = `<!DOCTYPE html>
+    try {
+      const opts = collectOptions();
+      const isDark = opts.mode === "pro" && opts.palette === "palette-dark";
+      const [pdfCssText, docHtml] = await Promise.all([
+        resolvePdfCssForSheet(),
+        inlineRelativeImagesInHtml(rawDocHtml)
+      ]);
+
+      const sheet = `<!DOCTYPE html>
 <html lang="ar" dir="rtl" class="${isDark ? "printing-dark-pdf" : ""}">
 <head>
   <meta charset="UTF-8" />
@@ -468,7 +528,12 @@ window.LBPdf = (function () {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    window.LBApp.showToast("تم تحميل نسخة الطباعة المستقلة ✓");
+      window.LBApp.showToast("تم تحميل نسخة الطباعة المستقلة ✓");
+    } catch (err) {
+      window.LBApp.showToast("تعذّر تجهيز ورقة الطباعة: " + (err && err.message ? err.message : err));
+    } finally {
+      if (btn) { btn.disabled = false; btn.textContent = origLabel; }
+    }
   }
 
   function renderStoriesChecklist() {

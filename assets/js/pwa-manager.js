@@ -2,7 +2,7 @@
    - Works seamlessly on GitHub Pages (HTTPS) & localhost (127.0.0.1)
    - Gracefully degrades with ZERO errors on file:// or exported Standalone single-file HTML! */
 window.LBPwa = (function () {
-  const APP_VERSION = "12.1.0";
+  const APP_VERSION = "12.3.0";
   let swReg = null;
   let waitingWorker = null;
   let deferredInstallPrompt = null;
@@ -16,7 +16,7 @@ window.LBPwa = (function () {
   };
 
   function isStandaloneSingleFile() {
-    return location.protocol === "file:" || (!window.LB_BUNDLE_SOURCES && !!document.getElementById("lbCleanBodyTpl"));
+    return location.protocol === "file:" || !!document.getElementById("lbCleanBodyTpl");
   }
 
   function isInstalledPwa() {
@@ -51,12 +51,20 @@ window.LBPwa = (function () {
     if (window.LBSfx) window.LBSfx.vibrate(18);
   }
 
-  function applyPendingUpdate() {
-    if (waitingWorker) {
-      waitingWorker.postMessage({ type: "SKIP_WAITING" });
-    } else {
-      window.location.reload();
+  async function applyPendingUpdate() {
+    const targetWorker = waitingWorker || (swReg && swReg.waiting);
+    if (targetWorker) {
+      targetWorker.postMessage({ type: "SKIP_WAITING" });
+      return;
     }
+    // Safe fallback if no waiting SW exists: purge active PWA caches first so reload truly fetches fresh assets!
+    try {
+      if ("caches" in window) {
+        const keys = await caches.keys();
+        await Promise.all(keys.filter((k) => k.startsWith("lesebruecke-pwa-")).map((k) => caches.delete(k)));
+      }
+    } catch (e) {}
+    window.location.reload();
   }
 
   function updatePwaStatusUI() {
@@ -129,10 +137,26 @@ window.LBPwa = (function () {
           showUpdateBanner(swReg.waiting, remoteVer);
           return;
         }
+        if (swReg.installing) {
+          const installingWorker = swReg.installing;
+          if (!silent) {
+            window.LBApp.showToast(
+              remoteVer
+                ? `⏳ جارٍ تحميل التحديث (V${remoteVer}) في الخلفية... سيظهر زر التفعيل فور اكتماله.`
+                : "⏳ جارٍ تحميل تحديث جديد في الخلفية... سيظهر زر التفعيل فور اكتماله."
+            );
+          }
+          installingWorker.addEventListener("statechange", () => {
+            if (installingWorker.state === "installed" && navigator.serviceWorker.controller) {
+              showUpdateBanner(installingWorker, remoteVer);
+            }
+          });
+          return;
+        }
       }
 
       if (remoteVer) {
-        showUpdateBanner(swReg && swReg.waiting, remoteVer);
+        showUpdateBanner(null, remoteVer);
       } else if (!silent) {
         window.LBApp.showToast(`✅ منصتك على أحدث إصدار بالفعل (V${APP_VERSION})`);
       }

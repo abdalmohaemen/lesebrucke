@@ -144,6 +144,7 @@ window.LBInsights = (function () {
     return rec;
   }
 
+  // 100% Pure Read-Only Streak Computation (ZERO storage side-effects during UI render!)
   function computeStreak(dailyMap) {
     const today = new Date();
     let streak = 0;
@@ -160,18 +161,31 @@ window.LBInsights = (function () {
         streak++;
         cursor.setDate(cursor.getDate() - 1);
       } else {
-        // Check if the day BEFORE this gap was active; if so, auto-protect this single missed day with a Streak Shield!
-        const prevDay = new Date(cursor.getFullYear(), cursor.getMonth(), cursor.getDate() - 1);
-        const prevKey = getDateKey(prevDay);
-        if ((dailyMap[prevKey] || 0) >= 10 && window.LBStorage.consumeStreakShieldForDate(k)) {
-          streak++;
-          cursor.setDate(cursor.getDate() - 1);
-        } else {
-          break;
-        }
+        break;
       }
     }
     return streak;
+  }
+
+  // Runs ONCE cleanly at startup after IndexedDB hydration (never inside render!)
+  function evaluateStreakShieldsOnce() {
+    try {
+      const stats = (window.LBStorage.getState().studyStats) || {};
+      const dailyMap = stats.dailySeconds || {};
+      const today = new Date();
+      const yest = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+      const dayBeforeYest = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 2);
+      const yKey = getDateKey(yest);
+      const dbyKey = getDateKey(dayBeforeYest);
+
+      const ySec = Number(dailyMap[yKey] || 0);
+      const dbyActive = Number(dailyMap[dbyKey] || 0) >= 10 || window.LBStorage.isDateShieldProtected(dbyKey);
+      if (ySec < 10 && !window.LBStorage.isDateShieldProtected(yKey) && dbyActive) {
+        if (window.LBStorage.consumeStreakShieldForDate(yKey)) {
+          renderDashboard();
+        }
+      }
+    } catch (e) {}
   }
 
   function getLast7DaysData(dailyMap) {
@@ -827,6 +841,11 @@ window.LBInsights = (function () {
     window.addEventListener("beforeunload", flushTime);
     window.addEventListener("blur", flushTime);
 
+    if (window.LBStorage && window.LBStorage.ready) {
+      window.LBStorage.ready().then(evaluateStreakShieldsOnce).catch(() => {});
+    } else {
+      evaluateStreakShieldsOnce();
+    }
     setTimeout(() => startLoop(), STARTUP_DELAY_MS);
   }
 

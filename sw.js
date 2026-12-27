@@ -1,25 +1,20 @@
-/* LeseBrücke V12.1 Service Worker — GitHub Pages & Full Offline PWA Engine
-   - Bump CACHE_VERSION whenever deploying a new version to GitHub Pages!
-   - Uses relative URLs so sub-path hosting (username.github.io/lesebruecke/) works identically to root. */
+/* LeseBrücke V12.3 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
+   - ALL App Shell files (index.html + CSS + JS) are strictly Cache-First from the SAME active CACHE_VERSION!
+   - When a new version is deployed to GitHub Pages, the new SW atomically caches EVERY critical file into the
+     new cache version (failing install cleanly if offline/interrupted so broken partial caches NEVER activate),
+     then swaps atomically upon user clicking "تحديث الآن ↻" (SKIP_WAITING)!
+   - bundle-sources.js (~1MB duplicate) completely eliminated from precache! */
 const CACHE_PREFIX = "lesebruecke-pwa-";
-const CACHE_VERSION = "lesebruecke-pwa-v12.1.0";
+const CACHE_VERSION = "lesebruecke-pwa-v12.3.0";
 
-const PRECACHE_ASSETS = [
+const CRITICAL_ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
-  "./version.json",
   "./assets/css/theme.css",
   "./assets/css/reader.css",
   "./assets/css/components.css",
   "./assets/css/pdf.css",
-  "./assets/images/favicon.svg",
-  "./assets/images/icon-192.png",
-  "./assets/images/icon-512.png",
-  "./assets/images/icon-maskable-512.png",
-  "./assets/images/apple-touch-icon.png",
-  "./assets/images/story-01.svg",
-  "./assets/images/story-02.svg",
   "./content/registry.js",
   "./content/stories/story-01.js",
   "./content/stories/story-02.js",
@@ -38,7 +33,6 @@ const PRECACHE_ASSETS = [
   "./assets/js/vocab-vault.js",
   "./assets/js/anki-exporter.js",
   "./assets/js/pdf-exporter.js",
-  "./assets/js/bundle-sources.js",
   "./assets/js/html-exporter.js",
   "./assets/js/ai-sync.js",
   "./assets/js/cloud-sync.js",
@@ -46,16 +40,33 @@ const PRECACHE_ASSETS = [
   "./assets/js/app.js"
 ];
 
+const OPTIONAL_ASSETS = [
+  "./version.json",
+  "./assets/images/favicon.svg",
+  "./assets/images/icon-192.png",
+  "./assets/images/icon-512.png",
+  "./assets/images/icon-maskable-512.png",
+  "./assets/images/apple-touch-icon.png",
+  "./assets/images/story-01.svg",
+  "./assets/images/story-02.svg"
+];
+
 self.addEventListener("install", (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION).then(async (cache) => {
-      // Cache each asset individually with reload bypass so fresh GitHub Pages files are always fetched
+      // Strict atomic install: EVERY critical file MUST succeed (no half-baked offline cache!)
+      await Promise.all(
+        CRITICAL_ASSETS.map(async (relUrl) => {
+          const res = await fetch(new Request(relUrl, { cache: "reload" }));
+          if (!res || !res.ok) throw new Error("Failed critical precache: " + relUrl);
+          await cache.put(relUrl, res.clone());
+        })
+      );
+      // Best-effort for icons & version metadata
       await Promise.allSettled(
-        PRECACHE_ASSETS.map((relUrl) => {
-          const req = new Request(relUrl, { cache: "reload" });
-          return fetch(req).then((res) => {
-            if (res && res.ok) return cache.put(relUrl, res.clone());
-          });
+        OPTIONAL_ASSETS.map(async (relUrl) => {
+          const res = await fetch(new Request(relUrl, { cache: "reload" }));
+          if (res && res.ok) await cache.put(relUrl, res.clone());
         })
       );
     })
@@ -89,52 +100,49 @@ self.addEventListener("fetch", (event) => {
   // NEVER intercept external APIs (GitHub Gist Sync, MP3 TTS servers, Google Translate)
   if (url.origin !== self.location.origin) return;
 
-  // Always network-first for version.json so manual update checks see the latest GitHub deploy immediately
+  // Always network-first (no-store) ONLY for version.json so manual update checks see new GitHub deploys
   if (url.pathname.endsWith("/version.json") || url.pathname === "/version.json") {
     event.respondWith(
       fetch(new Request(req, { cache: "no-store" }))
         .then((res) => {
           if (res && res.ok) {
             const copy = res.clone();
-            caches.open(CACHE_VERSION).then((c) => c.put(req, copy));
+            caches.open(CACHE_VERSION).then((c) => c.put("./version.json", copy));
           }
           return res;
         })
-        .catch(() => caches.match(req))
+        .catch(() => caches.match("./version.json"))
     );
     return;
   }
 
-  // Navigation requests (index.html): Network-First with fast Offline Cache Fallback
+  // ATOMIC CACHE-FIRST FOR NAVIGATION (index.html) -> NEVER mixes new HTML with old cached JS!
   if (req.mode === "navigate") {
     event.respondWith(
-      fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_VERSION).then((c) => c.put("./index.html", copy));
-          }
-          return res;
+      caches.open(CACHE_VERSION).then((cache) =>
+        cache.match("./index.html").then((cached) => {
+          if (cached) return cached;
+          return fetch(req).then((res) => {
+            if (res && res.ok) cache.put("./index.html", res.clone());
+            return res;
+          });
         })
-        .catch(() => caches.match("./index.html").then((cached) => cached || caches.match("./")))
+      )
     );
     return;
   }
 
-  // Same-origin static assets (CSS, JS, Icons, Stories): Cache-First + Background Revalidation
+  // ATOMIC CACHE-FIRST FOR SAME-ORIGIN STATIC ASSETS (CSS, JS, Stories, Images)
+  // Does NOT overwrite active version cache in background -> zero Split-Brain!
   event.respondWith(
-    caches.match(req, { ignoreSearch: true }).then((cached) => {
-      const networkFetch = fetch(req)
-        .then((res) => {
-          if (res && res.ok) {
-            const copy = res.clone();
-            caches.open(CACHE_VERSION).then((c) => c.put(req, copy));
-          }
+    caches.open(CACHE_VERSION).then((cache) =>
+      cache.match(req, { ignoreSearch: true }).then((cached) => {
+        if (cached) return cached;
+        return fetch(req).then((res) => {
+          if (res && res.ok) cache.put(req, res.clone());
           return res;
-        })
-        .catch(() => cached);
-
-      return cached || networkFetch;
-    })
+        });
+      })
+    )
   );
 });

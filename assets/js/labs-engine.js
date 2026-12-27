@@ -527,30 +527,52 @@ window.LBLabs = (function () {
     return String(w || "").replace(/[.,!?;:„“"«»()—–-]/g, "");
   }
 
+  // V12.2 LCS Word-Level Diff: Skipping/inserting 1 word never cascades errors onto the rest of the sentence!
   function buildWordDiffHtml(userText, targetText) {
-    const expWords = targetText.trim().split(/\s+/);
+    const expWords = targetText.trim() ? targetText.trim().split(/\s+/) : [];
     const usrWords = userText.trim() ? userText.trim().split(/\s+/) : [];
-    let correctCount = 0;
+    const m = expWords.length;
+    const n = usrWords.length;
+    const expLow = expWords.map((w) => cleanWordForComp(w).toLowerCase());
+    const usrLow = usrWords.map((w) => cleanWordForComp(w).toLowerCase());
+
+    // Build LCS DP table (case-insensitive alignment so Großschreibung is flagged accurately!)
+    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
+    for (let i = m - 1; i >= 0; i--) {
+      for (let j = n - 1; j >= 0; j--) {
+        if (expLow[i] && expLow[i] === usrLow[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
+        else dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
+      }
+    }
+
+    let i = 0, j = 0;
+    let exactCount = 0;
+    let extraWrong = 0;
     const parts = [];
 
-    expWords.forEach((expW, i) => {
-      const usrW = usrWords[i] || "";
-      const expClean = cleanWordForComp(expW);
-      const usrClean = cleanWordForComp(usrW);
-      if (usrClean === expClean) {
-        correctCount++;
-        parts.push(`<span class="diff-ok">${esc(expW)}</span>`);
-      } else if (usrClean.toLowerCase() === expClean.toLowerCase()) {
-        // Capitalization mismatch (Großschreibung!)
-        parts.push(`<span class="diff-err" title="انتبه للحرف الكبير (Großschreibung)">${esc(usrW)}</span><span class="diff-exp">${esc(expW)}</span>`);
+    while (i < m || j < n) {
+      if (i < m && j < n && expLow[i] && expLow[i] === usrLow[j]) {
+        const expClean = cleanWordForComp(expWords[i]);
+        const usrClean = cleanWordForComp(usrWords[j]);
+        if (expClean === usrClean) {
+          exactCount++;
+          parts.push(`<span class="diff-ok">${esc(expWords[i])}</span>`);
+        } else {
+          parts.push(`<span class="diff-err" title="انتبه للحرف الكبير (Großschreibung)">${esc(usrWords[j])}</span><span class="diff-exp">${esc(expWords[i])}</span>`);
+        }
+        i++; j++;
+      } else if (i < m && (j === n || dp[i + 1][j] >= dp[i][j + 1])) {
+        parts.push(`<span class="diff-exp" title="كلمة ناقصة">${esc(expWords[i])}</span>`);
+        i++;
       } else {
-        const shownUsr = usrW ? `<span class="diff-err">${esc(usrW)}</span>` : "";
-        parts.push(`${shownUsr}<span class="diff-exp">${esc(expW)}</span>`);
+        extraWrong++;
+        parts.push(`<span class="diff-err" title="كلمة زائدة أو مختلفة">${esc(usrWords[j])}</span>`);
+        j++;
       }
-    });
+    }
 
-    const pct = expWords.length ? Math.round((correctCount / expWords.length) * 100) : 0;
-    return { html: parts.join(" "), pct, isPerfect: correctCount === expWords.length && usrWords.length <= expWords.length + 1 };
+    const pct = m ? Math.max(0, Math.round(((exactCount - extraWrong * 0.25) / m) * 100)) : 0;
+    return { html: parts.join(" "), pct, isPerfect: exactCount === m && extraWrong === 0 };
   }
 
   function renderDictationBody() {

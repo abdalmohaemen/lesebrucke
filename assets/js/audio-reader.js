@@ -733,7 +733,7 @@ window.LBAudioReader = (function () {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
     if (audioEl) {
-      try { audioEl.pause(); if (resetIndex) audioEl.currentTime = 0; } catch (e) {}
+      try { audioEl.pause(); } catch (e) {}
     }
   }
 
