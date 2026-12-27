@@ -1,8 +1,8 @@
 {
-  "version": "13.5.0",
-  "shortVersion": "V13.5",
+  "version": "13.5.1",
+  "shortVersion": "V13.5.1",
   "buildDate": "2026-12-27",
   "channel": "github-pages-pwa",
-  "assetsHash": "f0c58343e3f33dfb",
+  "assetsHash": "eb1665266c7cdc28",
   "notesAr": "حل جذري لمشكلة المعلم الذكي: دعم تلقائي لمفتاح Groq المجاني فائق السرعة (0.5 ثانية بلا تأخير)، اكتشاف حي لنماذج Google Gemini، واختبار سريع مع تقرير فحص فني شفاف."
 }
