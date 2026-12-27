@@ -5,13 +5,7 @@
    4) Living Grammar Encyclopedia (Auto-harvested across all stories)
    5) 5-Axis Skill Spider Chart (SVG Radar) */
 window.LBScience = (function () {
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   /* =========================================================
      1. HOME DAILY 3-QUEST FLOW + MEMORY DECAY RADAR STRIP
@@ -124,164 +118,373 @@ window.LBScience = (function () {
   }
 
   /* =========================================================
-     3. BACK-TRANSLATION / ACTIVE RECALL MODE (#backTransModal)
+     3. ADAPTIVE SCAFFOLDING BACK-TRANSLATION (#backTransModal — V14.0)
+     - Randomly picks 3-5 rich sentences from the story
+     - Round 1 shows generous scaffolding hints (difficult words, adverbs, adjectives, connectors)
+     - Any sentence solved with <85% accuracy OR >18% hint dependency is automatically re-queued
+       with progressively LESS scaffolding (rich -> light -> none) until mastered with low/zero hints!
      ========================================================= */
-  let btSentences = [];
-  let btIdx = 0;
-  let btRevealed = false;
-  let btShowHint = false;
-  let btTypedDraft = "";
-  let btRatings = { hard: 0, medium: 0, easy: 0 };
+  const GERMAN_SCAFFOLD_LEXICON = {
+    "plötzlich": { ar: "فجأةً", tag: "ظرف" }, "trotzdem": { ar: "ومع ذلك", tag: "رابط/ظرف" },
+    "deshalb": { ar: "لذلك", tag: "رابط/ظرف" }, "obwohl": { ar: "بالرغم من أن", tag: "رابط" },
+    "eigentlich": { ar: "في الحقيقة / أصلاً", tag: "ظرف" }, "sofort": { ar: "فوراً", tag: "ظرف" },
+    "leider": { ar: "للأسف", tag: "ظرف" }, "manchmal": { ar: "أحياناً", tag: "ظرف" },
+    "wirklich": { ar: "حقاً", tag: "ظرف" }, "bewusst": { ar: "بوعي", tag: "ظرف/صفة" },
+    "vorsichtig": { ar: "بحذر", tag: "ظرف/صفة" }, "behutsam": { ar: "برفق", tag: "ظرف/صفة" },
+    "herzlich": { ar: "بحرارة / من القلب", tag: "ظرف/صفة" }, "stattdessen": { ar: "وبدلاً من ذلك", tag: "ظرف" },
+    "zunächst": { ar: "في البداية", tag: "ظرف" }, "völlig": { ar: "تماماً", tag: "ظرف" },
+    "langsam": { ar: "ببطء", tag: "ظرف/صفة" }, "leise": { ar: "بهدوء", tag: "ظرف/صفة" },
+    "schnell": { ar: "بسرعة", tag: "ظرف/صفة" }, "vorher": { ar: "مسبقاً", tag: "ظرف" },
+    "danach": { ar: "بعد ذلك", tag: "ظرف" }, "früher": { ar: "سابقاً", tag: "ظرف" },
+    "gemeinsam": { ar: "معاً", tag: "ظرف" }, "einfach": { ar: "ببساطة / بسيط", tag: "ظرف/صفة" },
+    "genau": { ar: "بدقة", tag: "ظرف" }, "ständig": { ar: "باستمرار", tag: "ظرف" },
+    "schließlich": { ar: "وأخيراً", tag: "ظرف" }, "immer": { ar: "دائماً", tag: "ظرف" },
+    "oft": { ar: "غالباً", tag: "ظرف" }, "selten": { ar: "نادراً", tag: "ظرف" },
+    "ruhig": { ar: "هادئ / بهدوء", tag: "صفة/ظرف" }, "ruhiger": { ar: "بهدوء أكبر", tag: "صفة" },
+    "zufrieden": { ar: "راضٍ", tag: "صفة" }, "neugierig": { ar: "فضولي", tag: "صفة" },
+    "sorgfältig": { ar: "بدقة وعناية", tag: "صفة/ظرف" }, "erleichtert": { ar: "مرتاح البال", tag: "صفة" },
+    "entspannt": { ar: "مسترخٍ", tag: "صفة" }, "peinlich": { ar: "محرج", tag: "صفة" },
+    "dringend": { ar: "عاجل", tag: "صفة" }, "wertvoll": { ar: "ثمين", tag: "صفة" },
+    "wertvoller": { ar: "أثمن", tag: "صفة" }, "schwer": { ar: "ثقيل / صعب", tag: "صفة" },
+    "schweres": { ar: "ثقيل", tag: "صفة" }, "schweren": { ar: "الثقيل", tag: "صفة" },
+    "leichter": { ar: "أخفّ / أسهل", tag: "صفة" }, "nassen": { ar: "مبتلّة", tag: "صفة" },
+    "knapp": { ar: "ضيق / شحيح", tag: "صفة" }, "sicher": { ar: "بثقة / آمن", tag: "صفة" },
+    "unnötige": { ar: "غير ضرورية", tag: "صفة" }, "unnötigen": { ar: "غير الضروري", tag: "صفة" },
+    "handgeschriebene": { ar: "مكتوبة بخط اليد", tag: "صفة" }, "berührt": { ar: "متأثّر", tag: "صفة" },
+    "beschwingt": { ar: "منتعش وخفيف الخطى", tag: "صفة" }, "stillen": { ar: "الهادئ", tag: "صفة" },
+    "schmalen": { ar: "النحيل", tag: "صفة" }, "dicke": { ar: "سميكة", tag: "صفة" },
+    "klares": { ar: "واضح", tag: "صفة" }, "leeres": { ar: "فارغ", tag: "صفة" },
+    "freundlich": { ar: "بلطف", tag: "ظرف/صفة" }, "klug": { ar: "بذكاء", tag: "ظرف/صفة" },
+    "damit": { ar: "لكي", tag: "رابط" }, "weil": { ar: "لأن", tag: "رابط" },
+    "wenn": { ar: "عندما / إذا", tag: "رابط" }, "als": { ar: "عندما (ماضي)", tag: "رابط" },
+    "außerdem": { ar: "بالإضافة لذلك", tag: "ظرف" }
+  };
 
-  function cleanWordCmp(w) {
-    return String(w || "").replace(/[.,!?;:„“"«»()—–-]/g, "");
+  let btStoryRef = null;
+  let btDeck = [];
+  let btQueue = [];
+  let btCurEntry = null;
+  let btChecked = false;
+  let btLastDiff = null;
+  let btLastHintPct = 0;
+  let btLastPassed = false;
+  let btLastTier = "rich";
+  let btTypedDraft = "";
+  let btExtraHintLevel = 0;
+  let btSessionHintsCount = 0;
+  let btSessionHardWords = [];
+
+  function extractSentenceHints(sentenceDe, story) {
+    const words = sentenceDe.trim().split(/\s+/).filter(Boolean);
+    const primMap = new Map();
+    const secMap = new Map();
+
+    (story && story.vocab ? story.vocab : []).forEach((v) => {
+      if (!v || !v.wordDe) return;
+      const base = v.wordDe.replace(/^(der|die|das|sich)\s+/i, "").trim().toLowerCase();
+      primMap.set(base, { ar: v.meaningAr, tag: "كلمة أساسية" });
+      base.split(/\s+/).forEach((part) => { if (part.length >= 4) primMap.set(part, { ar: v.meaningAr, tag: "كلمة أساسية" }); });
+    });
+
+    Object.entries((story && story.secondaryVocab) || {}).forEach(([k, ar]) => {
+      secMap.set(k.toLowerCase(), { ar, tag: "كلمة مساعدة" });
+    });
+
+    const hints = [];
+    const seen = new Set();
+    words.forEach((rawW) => {
+      const clean = window.LBUtils.cleanWord(rawW);
+      const low = clean.toLowerCase();
+      if (!clean || clean.length < 3 || seen.has(low)) return;
+
+      let match = null, priority = 0;
+      if (GERMAN_SCAFFOLD_LEXICON[low]) { match = GERMAN_SCAFFOLD_LEXICON[low]; priority = 3; }
+      else if (primMap.has(low)) { match = primMap.get(low); priority = 4; }
+      else if (secMap.has(low)) { match = secMap.get(low); priority = 2; }
+      else if (clean.length >= 8) { match = { ar: "كلمة طويلة", tag: "بنية" }; priority = 1; }
+
+      if (match) {
+        seen.add(low);
+        hints.push({ word: clean, ar: match.ar, tag: match.tag, priority });
+      }
+    });
+
+    hints.sort((a, b) => b.priority - a.priority);
+    return hints;
   }
 
-  function buildBtDiff(userText, targetDe) {
-    const expW = targetDe.trim() ? targetDe.trim().split(/\s+/) : [];
-    const usrW = userText.trim() ? userText.trim().split(/\s+/) : [];
-    const m = expW.length, n = usrW.length;
-    const expL = expW.map((w) => cleanWordCmp(w).toLowerCase());
-    const usrL = usrW.map((w) => cleanWordCmp(w).toLowerCase());
-    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
-    for (let i = m - 1; i >= 0; i--) {
-      for (let j = n - 1; j >= 0; j--) {
-        dp[i][j] = (expL[i] && expL[i] === usrL[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      }
+  function computeCurrentHintRatio(entry) {
+    const totalWords = Math.max(1, entry.de.trim().split(/\s+/).length);
+    let revealed = 0;
+    if (entry.scaffoldTier === "rich") revealed += Math.min(entry.hints.length, 5);
+    else if (entry.scaffoldTier === "light") revealed += Math.min(entry.hints.length, 2);
+    if (btExtraHintLevel === 1) revealed += 2;
+    else if (btExtraHintLevel >= 2) revealed += Math.ceil(totalWords * 0.65);
+    return Math.min(100, Math.round((revealed / totalWords) * 100));
+  }
+
+  function advanceToNextBtItem() {
+    if (!btQueue.length) {
+      btCurEntry = null;
+      renderBackTransBody();
+      return;
     }
-    let i = 0, j = 0, ok = 0;
-    const parts = [];
-    while (i < m || j < n) {
-      if (i < m && j < n && expL[i] && expL[i] === usrL[j]) {
-        if (cleanWordCmp(usrW[j]) === cleanWordCmp(expW[i])) {
-          ok++;
-          parts.push(`<span class="diff-ok">${esc(expW[i])}</span>`);
-        } else {
-          parts.push(`<span class="diff-err">${esc(usrW[j])}</span><span class="diff-exp">${esc(expW[i])}</span>`);
-        }
-        i++; j++;
-      } else if (i < m && (j === n || dp[i + 1][j] >= dp[i][j + 1])) {
-        parts.push(`<span class="diff-exp">${esc(expW[i])}</span>`);
-        i++;
-      } else {
-        parts.push(`<span class="diff-err">${esc(usrW[j])}</span>`);
-        j++;
-      }
-    }
-    const pct = m ? Math.round((ok / m) * 100) : 0;
-    return { html: parts.join(" "), pct };
+    const nextIdx = btQueue.shift();
+    btCurEntry = btDeck[nextIdx];
+    btChecked = false;
+    btLastDiff = null;
+    btLastHintPct = 0;
+    btLastPassed = false;
+    btLastTier = btCurEntry ? btCurEntry.scaffoldTier : "none";
+    btTypedDraft = "";
+    btExtraHintLevel = 0;
+    renderBackTransBody();
   }
 
   function renderBackTransBody() {
     const body = document.getElementById("backTransModalBody");
     if (!body) return;
 
-    if (!btSentences.length || btIdx >= btSentences.length) {
+    const masteredCount = btDeck.filter((x) => x.mastered).length;
+    const totalDeck = btDeck.length;
+
+    if (!btCurEntry || masteredCount === totalDeck) {
+      const avgFinalHint = totalDeck
+        ? Math.round(btDeck.reduce((s, x) => s + (x.finalHintRatio || 0), 0) / totalDeck)
+        : 0;
+
+      let diamondBanner = "";
+      if (btStoryRef && window.LBStorage.updateStoryMastery) {
+        window.LBStorage.recordBackTransTelemetry(totalDeck, btSessionHintsCount, avgFinalHint, btSessionHardWords);
+        const res = window.LBStorage.updateStoryMastery(btStoryRef.id, {
+          backTransPassed: true,
+          backTransHintRatio: avgFinalHint
+        });
+        if (window.LBQuiz && window.LBQuiz.renderExercises) window.LBQuiz.renderExercises(btStoryRef);
+        if (window.LBApp && window.LBApp.refreshCounters) window.LBApp.refreshCounters();
+
+        if (res.newlyEarned.includes("diamond")) {
+          diamondBanner = `<div style="margin:10px 0; padding:11px; border-radius:12px; background:linear-gradient(135deg, rgba(56,189,248,0.18), rgba(167,139,250,0.18)); border:1.5px solid var(--info-border); font-weight:800; font-size:13.5px;">💎✓✓✓ مبروك! حصلت على النجمة الماسية و3 علامات صح للنص وسُجّلت في إنجازاتك!</div>`;
+        } else if (!res.mastery.dictationPassed) {
+          diamondBanner = `<div style="margin:10px 0; padding:9px 11px; border-radius:11px; background:var(--info-soft); border:1px solid var(--info-border); font-size:12.4px;">✅ أتممت الاسترجاع العكسي بتلميحات منخفضة (<strong class="ltr-isolate">${avgFinalHint}%</strong>)! تبقّى فقط <strong>2–3 جمل إملاء عشوائي</strong> لنيل <strong>النجمة الماسية 💎 ✓✓✓</strong>.</div>`;
+        }
+      }
+
       if (window.LBSfx) window.LBSfx.playCelebrate();
       body.innerHTML = `
         <div class="quiz-complete-card">
-          <h4>🔄 أحسنت! أنهيت جولة الاسترجاع العكسي</h4>
-          <p>النتيجة: 🟢 سهلة (${btRatings.easy}) • 🟡 متوسطة (${btRatings.medium}) • 🔴 صعبة (${btRatings.hard})<br/>تم رفع محور <strong>الإنتاج النشط</strong> في رادار مهاراتك تلقائياً!</p>
-          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
-            <button type="button" class="btn btn-primary btn-sm" id="btRestartBtn">🔁 إعادة الجولة</button>
+          <h4>🔄 إتقان كامل للاسترجاع العكسي التكيّفي!</h4>
+          <p>أتقنت <strong class="ltr-isolate num-tab">${totalDeck}/${totalDeck}</strong> جمل عشوائية بنسبة اعتماد نهائي على التلميحات: <strong class="ltr-isolate num-tab" style="color:var(--success);">${avgFinalHint}%</strong> فقط!</p>
+          ${diamondBanner}
+          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:10px;">
+            <button type="button" class="btn btn-primary btn-sm" id="btRestartBtn">🎲 جولة جديدة (جمل عشوائية)</button>
+            ${(btStoryRef && !window.LBStorage.getStoryMastery(btStoryRef.id).dictationPassed)
+              ? `<button type="button" class="btn btn-info btn-sm" id="btGoDictationBtn">✍️ أكمل جولة الإملاء للماسية 💎</button>`
+              : ""}
             <button type="button" class="btn btn-secondary btn-sm" id="btFinishCloseBtn">إغلاق</button>
           </div>
         </div>
       `;
-      body.querySelector("#btRestartBtn").addEventListener("click", () => {
-        btIdx = 0; btRevealed = false; btShowHint = false; btTypedDraft = "";
-        btRatings = { hard: 0, medium: 0, easy: 0 };
-        renderBackTransBody();
-      });
+      body.querySelector("#btRestartBtn").addEventListener("click", () => openBackTransModal());
+      const goDict = body.querySelector("#btGoDictationBtn");
+      if (goDict) {
+        goDict.addEventListener("click", () => {
+          closeBackTransModal(false);
+          if (window.LBLabs) window.LBLabs.openDictationLab({ deepFlow: true });
+        });
+      }
       body.querySelector("#btFinishCloseBtn").addEventListener("click", () => closeBackTransModal(false));
       return;
     }
 
-    const item = btSentences[btIdx];
-    const words = item.de.trim().split(/\s+/);
-    const firstHint = words.slice(0, Math.min(2, words.length)).join(" ") + " ...";
-    const pctBar = Math.round((btIdx / btSentences.length) * 100);
+    const entry = btCurEntry;
+    const words = entry.de.trim().split(/\s+/);
+    const displayTier = btChecked ? btLastTier : entry.scaffoldTier;
+    const curHintPct = btChecked ? btLastHintPct : computeCurrentHintRatio(entry);
+
+    let visiblePills = [];
+    let tierBadgeText = "", tierBadgeCls = "";
+    if (displayTier === "rich") {
+      visiblePills = entry.hints.slice(0, 5);
+      tierBadgeText = "🌱 جولة التأسيس: تلميحات غنية (الظروف والصفات والكلمات الصعبة)";
+      tierBadgeCls = "is-rich";
+    } else if (displayTier === "light") {
+      visiblePills = entry.hints.slice(0, Math.min(2, entry.hints.length));
+      tierBadgeText = "⚡ جولة التثبيت: تلميحات خفيفة جداً (أصعب كلمتين فقط)";
+      tierBadgeCls = "is-light";
+    } else {
+      visiblePills = [];
+      tierBadgeText = "💎 جولة الإتقان الحقيقي: بدون تلميحات — أثبت التمكّن!";
+      tierBadgeCls = "is-pure";
+    }
+
+    let extraHintHtml = "";
+    if (btExtraHintLevel >= 1) {
+      extraHintHtml += `<div class="bt-extra-hint ltr-isolate">🔑 البداية: <strong>${esc(words.slice(0, Math.min(2, words.length)).join(" "))} ...</strong></div>`;
+    }
+    if (btExtraHintLevel >= 2) {
+      const skel = words.map((w) => {
+        const c = window.LBUtils.cleanWord(w);
+        return c.length <= 2 ? w : `${c.slice(0, 2)}${"_".repeat(Math.min(4, c.length - 2))}`;
+      }).join(" ");
+      extraHintHtml += `<div class="bt-extra-hint ltr-isolate">🧩 هيكل الحروف: <strong>${esc(skel)}</strong></div>`;
+    }
+
+    const pillsHtml = visiblePills.length
+      ? `<div class="bt-scaffold-box">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:6px; margin-bottom:6px;">
+            <span style="font-size:11.6px; font-weight:800; color:var(--info);">💡 تلميحات مساعدة (اضغط لإدراج الكلمة):</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btDropHintsBtn" style="padding:2px 8px; font-size:10.8px;">🚀 حل بدون تلميحات</button>
+          </div>
+          <div class="bt-hint-pills">
+            ${visiblePills.map((h) => `
+              <button type="button" class="bt-hint-chip" data-insert-hint="${esc(h.word)}" title="${esc(h.tag)}">
+                <strong class="ltr-isolate">${esc(h.word)}</strong>
+                <span>${esc(h.ar)}</span>
+              </button>
+            `).join("")}
+          </div>
+        </div>`
+      : "";
+
+    let resultHtml = "";
+    if (btChecked && btLastDiff) {
+      const passedMastery = btLastPassed;
+      const reasonMsg = passedMastery
+        ? `✅ ممتاز! أتقنت الجملة بدقة ${btLastDiff.pct}% وبنسبة تلميحات ${curHintPct}% فقط — أُنجزت!`
+        : (btLastDiff.pct < 85
+          ? `🔁 الدقة ${btLastDiff.pct}% — ستظهر لك مجدداً في الدور القادم لتثبيتها.`
+          : `⚡ دقة رائعة (${btLastDiff.pct}%)! لكن نسبة التلميحات كانت ${curHintPct}% — ستعود لك لاحقاً بتلميحات أقل لتتقنها وحدك.`);
+
+      resultHtml = `
+        <div class="bt-reveal-box" style="margin-top:10px;">
+          <div style="font-size:12.4px; font-weight:800; color:${passedMastery ? "var(--success)" : "var(--warning)"}; margin-bottom:7px;">${reasonMsg}</div>
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
+            <span style="font-size:11.5px; color:var(--text-secondary);">النص الألماني الأصلي:</span>
+            <button type="button" class="icon-btn" id="btSpeakDeBtn" title="استماع" style="width:30px;height:30px;font-size:13px;">🔊</button>
+          </div>
+          <div class="bt-de-answer ltr-isolate">${esc(entry.de)}</div>
+          ${btTypedDraft.trim() ? `<div class="dictation-diff-box" style="margin-top:8px;">${btLastDiff.html}</div>` : ""}
+          <div class="mirror-bar" id="btVoiceMirrorBar" style="margin-top:8px;"></div>
+        </div>
+        <button type="button" class="btn btn-primary" id="btContinueNextBtn" style="width:100%; margin-top:10px;">
+          ${btQueue.length > 0 ? "الجملة التالية ←" : "إنهاء وعرض النتيجة 🏆"}
+        </button>
+      `;
+    }
 
     body.innerHTML = `
-      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:8px; font-size:12.4px;">
-        <span>الجملة <b class="ltr-isolate num-tab">${btIdx + 1}/${btSentences.length}</b></span>
-        <span style="color:var(--text-secondary);">عدد الكلمات الألمانية: <b class="num-tab">${words.length}</b></span>
+      <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:8px;">
+        <span style="font-size:12.2px; font-weight:800; color:var(--text-secondary);">المتقنة: <span class="ltr-isolate num-tab" style="color:var(--success);">${masteredCount}/${totalDeck}</span> • المتبقية في الدور: <span class="ltr-isolate num-tab">${btQueue.length + 1}</span></span>
+        <span class="bt-hint-meter ${curHintPct <= 18 ? "low" : "high"}">نسبة التلميحات: <strong class="ltr-isolate num-tab">${curHintPct}%</strong></span>
       </div>
-      <div class="progress-bar-track" style="margin-bottom:14px;"><div class="progress-bar-fill" style="width:${pctBar}%"></div></div>
 
-      <div style="font-size:12.2px; color:var(--text-secondary); margin-bottom:6px;">حاول قول أو كتابة هذه الجملة بالألمانية من ذاكرتك (كسر وهم الكفاءة):</div>
-      <div class="bt-arabic-stage">${esc(item.ar)}</div>
+      <div class="bt-tier-banner ${tierBadgeCls}">${tierBadgeText}</div>
+      <div class="bt-arabic-prompt">${esc(entry.ar)}</div>
 
-      ${btShowHint ? `
-        <div class="popup-hint" style="margin:0 0 10px;">
-          💡 البداية: <strong class="ltr-isolate" style="font-family:var(--font-de);">${esc(firstHint)}</strong>
-          ${item.ruleTitle ? `<br/>📐 القاعدة: <strong>${esc(item.ruleTitle)}</strong>` : ""}
-        </div>
-      ` : ""}
+      ${pillsHtml}
+      ${extraHintHtml}
 
-      ${!btRevealed ? `
-        <textarea class="writing-textarea" id="btTypeInput" style="min-height:76px;" placeholder="اختياري: اكتب محاولتك بالألمانية للمقارنة التلقائية، أو قلها بصوتك مباشرة...">${esc(btTypedDraft)}</textarea>
+      <textarea class="writing-textarea" id="btTypeInput" style="min-height:76px; margin-bottom:9px;" placeholder="اكتب الجملة بالألمانية من ذاكرتك..." ${btChecked ? "readonly" : ""}>${esc(btTypedDraft)}</textarea>
+
+      ${!btChecked ? `
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
-          <button type="button" class="btn btn-primary" id="btRevealBtn" style="flex:1;">👁️ كشف الجملة الألمانية ومقارنتها</button>
-          <button type="button" class="btn btn-secondary btn-sm" id="btHintBtn">💡 تلميح</button>
+          <button type="button" class="btn btn-primary btn-sm" id="btCheckSubmitBtn" style="flex:1;">✓ تحقق من إجابتي</button>
+          ${btExtraHintLevel < 2 ? `<button type="button" class="btn btn-secondary btn-sm" id="btMoreHintBtn">💡 تلميح إضافي</button>` : ""}
+          <button type="button" class="btn btn-secondary btn-sm" id="btGiveUpRevealBtn">👁️ كشف</button>
         </div>
-      ` : `
-        <div style="background:var(--bg-elevated); border:1px solid var(--success-border); border-radius:14px; padding:13px 14px; margin-bottom:10px;">
-          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:6px;">
-            <span style="font-size:11.8px; font-weight:800; color:var(--success);">✓ الجملة الألمانية الأصلية:</span>
-            <button type="button" class="icon-btn" id="btSpeakDeBtn" title="استماع" style="width:32px;height:32px;font-size:14px;">🔊</button>
-          </div>
-          <div class="ltr-isolate" style="text-align:left; font-family:var(--font-de); font-size:16.5px; font-weight:800; line-height:1.6;">${esc(item.de)}</div>
-          ${btTypedDraft.trim() ? (() => {
-            const d = buildBtDiff(btTypedDraft, item.de);
-            return `<div class="dictation-diff-box" style="margin-top:8px; font-size:14px;"><div style="direction:rtl; text-align:right; font-family:var(--font-ar); font-size:11.5px; font-weight:800; color:var(--info); margin-bottom:4px;">مقارنة محاولتك (${d.pct}%):</div>${d.html}</div>`;
-          })() : ""}
-        </div>
-
-        <div class="mirror-bar" id="btVoiceMirrorBar"></div>
-
-        <div style="font-size:12px; color:var(--text-secondary); margin-bottom:4px;">قيّم استرجاعك لهذه الجملة للانتقال للتالية:</div>
-        <div class="bt-rating-row">
-          <button type="button" class="srs-rate-btn r-again" data-bt-rate="hard"><span>🔴 صعبة</span><small>تحتاج تكراراً</small></button>
-          <button type="button" class="srs-rate-btn r-hard" data-bt-rate="medium"><span>🟡 متوسطة</span><small>مع تردد خفيف</small></button>
-          <button type="button" class="srs-rate-btn r-easy" data-bt-rate="easy"><span>🟢 سهلة</span><small>أنتجتها بسلاسة</small></button>
-        </div>
-      `}
+      ` : resultHtml}
     `;
 
-    if (!btRevealed) {
-      const ta = body.querySelector("#btTypeInput");
-      if (ta) ta.addEventListener("input", () => { btTypedDraft = ta.value; });
-      body.querySelector("#btHintBtn").addEventListener("click", () => {
-        btShowHint = true;
+    const ta = body.querySelector("#btTypeInput");
+    if (ta && !btChecked) {
+      ta.addEventListener("input", () => { btTypedDraft = ta.value; });
+      ta.focus();
+    }
+
+    body.querySelectorAll("[data-insert-hint]").forEach((chip) => {
+      chip.addEventListener("click", () => {
+        if (btChecked || !ta) return;
+        const w = chip.dataset.insertHint;
+        const sep = ta.value && !ta.value.endsWith(" ") ? " " : "";
+        ta.value = `${ta.value}${sep}${w} `;
+        btTypedDraft = ta.value;
+        ta.focus();
+      });
+    });
+
+    const dropHintsBtn = body.querySelector("#btDropHintsBtn");
+    if (dropHintsBtn) {
+      dropHintsBtn.addEventListener("click", () => {
+        entry.scaffoldTier = "none";
+        btExtraHintLevel = 0;
         renderBackTransBody();
       });
-      body.querySelector("#btRevealBtn").addEventListener("click", () => {
-        if (ta) btTypedDraft = ta.value;
-        btRevealed = true;
-        renderBackTransBody();
-        window.LBReader.speakGerman(item.de);
-      });
-    } else {
-      body.querySelector("#btSpeakDeBtn").addEventListener("click", () => window.LBReader.speakGerman(item.de));
-      const mBar = body.querySelector("#btVoiceMirrorBar");
-      if (mBar && window.LBLabs && window.LBLabs.wireVoiceMirrorBar) {
-        window.LBLabs.wireVoiceMirrorBar(mBar, item.de);
-      }
-      body.querySelectorAll("[data-bt-rate]").forEach((btn) => {
-        btn.addEventListener("click", () => {
-          const r = btn.dataset.btRate;
-          btRatings[r] = (btRatings[r] || 0) + 1;
-          window.LBStorage.recordSkillActivity("backTranslations", 1);
-          if (window.LBSfx) { if (r === "hard") window.LBSfx.playWrong(); else window.LBSfx.playCorrect(); }
-          if (window.LBLabs) window.LBLabs.cleanupMirrorRecording();
-          btIdx++;
-          btRevealed = false;
-          btShowHint = false;
-          btTypedDraft = "";
-          renderBackTransBody();
+    }
+
+    const moreHintBtn = body.querySelector("#btMoreHintBtn");
+    if (moreHintBtn) {
+      moreHintBtn.addEventListener("click", () => {
+        btExtraHintLevel = Math.min(2, btExtraHintLevel + 1);
+        btSessionHintsCount += 1;
+        entry.hints.slice(0, 2).forEach((h) => {
+          if (!btSessionHardWords.includes(h.word)) btSessionHardWords.push(h.word);
         });
+        renderBackTransBody();
       });
+    }
+
+    const evaluateAttempt = (isGiveUp) => {
+      if (window.LBInsights && window.LBInsights.markPracticeActivity) window.LBInsights.markPracticeActivity();
+      const draft = isGiveUp ? "" : (ta ? ta.value : btTypedDraft);
+      btTypedDraft = draft;
+      btLastDiff = window.LBUtils.lcsWordDiff(draft, entry.de, { checkCase: true, penalizeExtra: false });
+      btChecked = true;
+      entry.attempts += 1;
+
+      const finalHintRatio = computeCurrentHintRatio(entry);
+      btLastTier = entry.scaffoldTier;
+      btLastHintPct = finalHintRatio;
+      if (finalHintRatio > 0) {
+        btSessionHintsCount += 1;
+        if (entry.hints.length && !btSessionHardWords.includes(entry.hints[0].word)) {
+          btSessionHardWords.push(entry.hints[0].word);
+        }
+      }
+
+      window.LBStorage.recordSkillActivity("backTranslations", 1);
+      window.LBStorage.incrementDailyQuest("productionActs", 1);
+
+      const passed = !isGiveUp && btLastDiff.pct >= 85 && finalHintRatio <= 18;
+      btLastPassed = passed;
+      if (passed) {
+        entry.mastered = true;
+        entry.finalHintRatio = finalHintRatio;
+        if (window.LBSfx) window.LBSfx.playCorrect();
+      } else {
+        if (btLastDiff.pct >= 80 && entry.scaffoldTier === "rich") entry.scaffoldTier = "light";
+        else if (btLastDiff.pct >= 80 && entry.scaffoldTier === "light") entry.scaffoldTier = "none";
+        else if (isGiveUp || btLastDiff.pct < 55) entry.scaffoldTier = "rich";
+        const deckIdx = btDeck.indexOf(entry);
+        btQueue.splice(Math.min(btQueue.length, 2), 0, deckIdx);
+        if (window.LBSfx) window.LBSfx.playWrong();
+      }
+      renderBackTransBody();
+    };
+
+    const checkBtn = body.querySelector("#btCheckSubmitBtn");
+    if (checkBtn) checkBtn.addEventListener("click", () => evaluateAttempt(false));
+
+    const giveUpBtn = body.querySelector("#btGiveUpRevealBtn");
+    if (giveUpBtn) giveUpBtn.addEventListener("click", () => evaluateAttempt(true));
+
+    if (btChecked) {
+      const speakBtn = body.querySelector("#btSpeakDeBtn");
+      if (speakBtn) speakBtn.addEventListener("click", () => window.LBReader.speakGerman(entry.de));
+      const mirrorBar = body.querySelector("#btVoiceMirrorBar");
+      if (mirrorBar && window.LBLabs) window.LBLabs.wireVoiceMirrorBar(mirrorBar, entry.de);
+      const contBtn = body.querySelector("#btContinueNextBtn");
+      if (contBtn) contBtn.addEventListener("click", advanceToNextBtItem);
     }
   }
 
@@ -292,49 +495,44 @@ window.LBScience = (function () {
     const list = [];
     if (Array.isArray(story.sentences)) {
       story.sentences.forEach((pArr) => {
-        (pArr || []).forEach((s) => {
-          if (s && s.de && s.ar) list.push(s);
-        });
+        (pArr || []).forEach((s) => { if (s && s.de && s.ar) list.push(s); });
       });
     }
     if (!list.length && Array.isArray(story.paragraphTranslationsAr) && story.paragraphTranslationsAr.length) {
       (story.paragraphs || []).forEach((p, idx) => {
         if (story.paragraphTranslationsAr[idx]) {
-          list.push({
-            de: p.replace(/\[\[[^|\]]+\|([^\]]+)\]\]/g, "$1").trim(),
-            ar: story.paragraphTranslationsAr[idx]
-          });
+          list.push({ de: p.replace(/\[\[[^|\]]+\|([^\]]+)\]\]/g, "$1").trim(), ar: story.paragraphTranslationsAr[idx] });
         }
       });
     }
-
     if (!list.length) {
       window.LBApp.showToast("هذا النص لا يحتوي على ترجمة عربية مدمجة للاسترجاع العكسي.");
       return;
     }
 
-    btSentences = list;
-    btIdx = 0;
-    btRevealed = false;
-    btShowHint = false;
-    btTypedDraft = "";
-    btRatings = { hard: 0, medium: 0, easy: 0 };
+    const rich = list.filter((s) => { const wc = s.de.trim().split(/\s+/).length; return wc >= 5 && wc <= 24; });
+    const pool = rich.length >= 3 ? rich : list;
+    const count = Math.min(pool.length, Math.max(3, Math.min(5, pool.length >= 8 ? 4 : pool.length)));
+    const picked = window.LBUtils.shuffle(pool).slice(0, count);
 
-    const modal = document.getElementById("backTransModal");
-    if (modal) {
-      document.getElementById("backTransStoryTitle").textContent = `${story.titleDe} — ${story.titleAr}`;
-      modal.classList.add("open");
-      if (window.LBHistory) window.LBHistory.pushOverlay("backTransModal");
-    }
-    renderBackTransBody();
+    btStoryRef = story;
+    btSessionHintsCount = 0;
+    btSessionHardWords = [];
+    btDeck = picked.map((s, idx) => {
+      const hints = extractSentenceHints(s.de, story);
+      return { id: idx, de: s.de, ar: s.ar, hints, scaffoldTier: hints.length > 0 ? "rich" : "none", attempts: 0, mastered: false, finalHintRatio: 0 };
+    });
+    btQueue = btDeck.map((_, i) => i);
+    btCurEntry = null;
+
+    document.getElementById("backTransStoryTitle").textContent = `🔄 استرجاع عكسي تكيّفي (${btDeck.length} جمل عشوائية) — ${story.titleDe}`;
+    window.LBUtils.openModal("backTransModal");
+    advanceToNextBtItem();
   }
 
   function closeBackTransModal(fromHistory = false) {
     if (window.LBLabs) window.LBLabs.cleanupMirrorRecording();
-    const modal = document.getElementById("backTransModal");
-    const wasOpen = modal && modal.classList.contains("open");
-    if (modal) modal.classList.remove("open");
-    if (wasOpen && fromHistory !== true && window.LBHistory) window.LBHistory.popOverlay("backTransModal");
+    window.LBUtils.closeModal("backTransModal", fromHistory);
     renderHomeScienceBlocks();
   }
 

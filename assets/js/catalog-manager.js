@@ -9,13 +9,7 @@ window.LBCatalog = (function () {
   let downloadingIds = new Set();
   let localAudioKeys = new Set(); // raw IDB keys: "story-01::florian", "story-01::seraphina", or legacy "story-01"
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   function isStandaloneSingleFile() {
     return location.protocol === "file:" || !!document.getElementById("lbCleanBodyTpl");
@@ -472,10 +466,7 @@ window.LBCatalog = (function () {
   }
 
   function init() {
-    const modal = document.getElementById("cloudCatalogModal");
-    const closeBtn = document.getElementById("closeCatalogModalBtn");
-    if (closeBtn) closeBtn.addEventListener("click", () => closeCatalogModal(false));
-    if (modal) modal.addEventListener("click", (e) => { if (e.target === modal) closeCatalogModal(false); });
+    window.LBUtils.wireModal("cloudCatalogModal", { closeBtnId: "closeCatalogModalBtn", onClose: closeCatalogModal });
 
     const searchInp = document.getElementById("catalogSearchInput");
     if (searchInp) searchInp.addEventListener("input", renderModalBody);

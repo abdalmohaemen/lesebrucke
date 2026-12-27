@@ -6,22 +6,9 @@
    5) Micro-Writing Output Lab (Live Target-Word Chips + Save + AI Correction Prompt)
    6) Daily 3-Minute Weakness Blitz (Countdown Sprint on Weak Words & Grammar) */
 window.LBLabs = (function () {
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
-  function shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
+  const shuffle = (arr) => window.LBUtils.shuffle(arr);
 
   /* =========================================================
      1. GENDER COLOR-CODING LENS (der = m, die = f, das = n)
@@ -188,6 +175,11 @@ window.LBLabs = (function () {
       pool = (ARTICLE_DISTRACTORS[low] || ["der", "die", "das", "den", "dem"]).map(matchCase);
     } else if (mode === "prepositions") {
       pool = PREP_DISTRACTORS.filter((p) => p !== low).map(matchCase);
+    } else if (mode === "mixed") {
+      const mixedExtra = ["sofort", "plötzlich", "trotzdem", "deshalb", "langsam", "ruhig", "wichtig", "einfach", "wirklich", "oft"];
+      pool = Array.from(new Set([...(allPrimarySurfaces || []), ...mixedExtra]))
+        .filter((s) => s.toLowerCase() !== low)
+        .map(matchCase);
     } else {
       pool = (allPrimarySurfaces || []).filter((s) => s.toLowerCase() !== low);
       if (pool.length < 2) pool = pool.concat(["sofort", "immer", "deshalb", "trotzdem"]);
@@ -236,25 +228,40 @@ window.LBLabs = (function () {
     }
 
     const candidates = Array.from(container.querySelectorAll(
-      clozeMode === "primary" ? ".target-word" : ".w-tok"
+      clozeMode === "primary" ? ".target-word" : (clozeMode === "mixed" ? ".w-tok, .target-word" : ".w-tok")
     ));
 
-    let count = 0;
-    candidates.forEach((el) => {
-      const txt = (el.textContent || "").trim();
-      const low = txt.toLowerCase();
-      let match = false;
-      if (clozeMode === "primary") match = true;
-      else if (clozeMode === "articles") match = ARTICLE_SET.has(low);
-      else if (clozeMode === "prepositions") match = PREP_SET.has(low);
-
-      if (match) {
-        el.dataset.clozeOrig = txt;
-        el.dataset.clozeDone = "0";
-        el.textContent = "_____";
-        el.classList.add("cloze-blank");
-        count++;
+    let chosenEls = [];
+    if (clozeMode === "mixed") {
+      const eligible = candidates.filter((el) => {
+        const txt = (el.textContent || "").trim();
+        const low = txt.toLowerCase();
+        if (txt.length < 5 || ARTICLE_SET.has(low) || PREP_SET.has(low)) return false;
+        return el.classList.contains("sec-word") || el.classList.contains("target-word") || txt.length >= 6;
+      });
+      const step = Math.max(1, Math.floor(eligible.length / 12));
+      for (let i = 0; i < eligible.length && chosenEls.length < 12; i += step) {
+        chosenEls.push(eligible[i]);
       }
+    } else {
+      chosenEls = candidates.filter((el) => {
+        const txt = (el.textContent || "").trim();
+        const low = txt.toLowerCase();
+        if (clozeMode === "primary") return true;
+        if (clozeMode === "articles") return ARTICLE_SET.has(low);
+        if (clozeMode === "prepositions") return PREP_SET.has(low);
+        return false;
+      });
+    }
+
+    let count = 0;
+    chosenEls.forEach((el) => {
+      const txt = (el.textContent || "").trim();
+      el.dataset.clozeOrig = txt;
+      el.dataset.clozeDone = "0";
+      el.textContent = "_____";
+      el.classList.add("cloze-blank");
+      count++;
     });
 
     clozeTotal = count;
@@ -271,19 +278,21 @@ window.LBLabs = (function () {
     if (!blankEl || blankEl.dataset.clozeDone === "1") return;
     const answer = blankEl.dataset.clozeOrig;
     const container = document.getElementById("readerTextContainer");
-    const allPrimary = container
-      ? Array.from(container.querySelectorAll(".target-word")).map((e) => e.dataset.clozeOrig || e.textContent.trim())
+    const allPool = container
+      ? Array.from(container.querySelectorAll(clozeMode === "mixed" ? ".w-tok.sec-word, .target-word" : ".target-word"))
+          .map((e) => e.dataset.clozeOrig || e.textContent.trim())
       : [];
-    const options = buildClozeChoices(answer, clozeMode, allPrimary);
+    const options = buildClozeChoices(answer, clozeMode, allPool);
 
     const popup = document.getElementById("vocabPopup");
     const backdrop = document.getElementById("vocabPopupBackdrop");
     popup.classList.remove("syntax-theme");
 
     const modeLabels = {
-      articles: "🎯 اختبار الأدوات والإعراب (Kasus)",
+      mixed: "🎯 إخفاء Cloze العام (التدفق العميق)",
+      articles: "🎯 اختبار الأجناس والأدوات (der/die/das)",
       prepositions: "🎯 اختبار حروف الجر (Präpositionen)",
-      primary: "🎯 اختبار استرجاع الكلمة الأساسية"
+      primary: "🎯 اختبار استرجاع الكلمات الأساسية"
     };
 
     popup.innerHTML = `
@@ -328,7 +337,20 @@ window.LBLabs = (function () {
             window.LBReader.closeVocabPopup(false);
             if (clozeSolved === clozeTotal && clozeTotal > 0) {
               if (window.LBSfx) window.LBSfx.playCelebrate();
-              window.LBApp.showToast(`🎉 ممتاز! أكملت جميع فراغات القصة (${clozeTotal}/${clozeTotal})!`);
+              const st = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+              let starMsg = "";
+              if (st && window.LBStorage.updateStoryMastery) {
+                const fieldByMode = { mixed: "clozeGeneral", articles: "clozeArticles", prepositions: "clozePreps", primary: "clozePrimary" };
+                const fld = fieldByMode[clozeMode];
+                if (fld) {
+                  const res = window.LBStorage.updateStoryMastery(st.id, { [fld]: true });
+                  if (res.newlyEarned.includes("white")) starMsg = " 🏆 مبروك! حصلت على النجمة البيضاء (☆ ✓✓) للنص!";
+                  else if (res.newlyEarned.includes("orange")) starMsg = " 🟠★ مبروك! حصلت على النجمة البرتقالية للنص!";
+                  if (window.LBQuiz && window.LBQuiz.renderExercises) window.LBQuiz.renderExercises(st);
+                  if (window.LBApp && window.LBApp.refreshCounters) window.LBApp.refreshCounters();
+                }
+              }
+              window.LBApp.showToast(`🎉 ممتاز! أكملت جميع فراغات القصة (${clozeTotal}/${clozeTotal})!${starMsg}`);
             }
           }, 360);
         } else {
@@ -490,8 +512,10 @@ window.LBLabs = (function () {
      ========================================================= */
   let dictSentences = [];
   let dictIdx = 0;
-  let dictMode = "type"; // "type" | "order"
+  let dictMode = "type";
   let dictHintWords = 0;
+  let dictDeepFlowMode = false;
+  let dictScores = {};
 
   function extractStorySentences(story) {
     const list = [];
@@ -527,52 +551,8 @@ window.LBLabs = (function () {
     return String(w || "").replace(/[.,!?;:„“"«»()—–-]/g, "");
   }
 
-  // V12.2 LCS Word-Level Diff: Skipping/inserting 1 word never cascades errors onto the rest of the sentence!
   function buildWordDiffHtml(userText, targetText) {
-    const expWords = targetText.trim() ? targetText.trim().split(/\s+/) : [];
-    const usrWords = userText.trim() ? userText.trim().split(/\s+/) : [];
-    const m = expWords.length;
-    const n = usrWords.length;
-    const expLow = expWords.map((w) => cleanWordForComp(w).toLowerCase());
-    const usrLow = usrWords.map((w) => cleanWordForComp(w).toLowerCase());
-
-    // Build LCS DP table (case-insensitive alignment so Großschreibung is flagged accurately!)
-    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
-    for (let i = m - 1; i >= 0; i--) {
-      for (let j = n - 1; j >= 0; j--) {
-        if (expLow[i] && expLow[i] === usrLow[j]) dp[i][j] = dp[i + 1][j + 1] + 1;
-        else dp[i][j] = dp[i + 1][j] >= dp[i][j + 1] ? dp[i + 1][j] : dp[i][j + 1];
-      }
-    }
-
-    let i = 0, j = 0;
-    let exactCount = 0;
-    let extraWrong = 0;
-    const parts = [];
-
-    while (i < m || j < n) {
-      if (i < m && j < n && expLow[i] && expLow[i] === usrLow[j]) {
-        const expClean = cleanWordForComp(expWords[i]);
-        const usrClean = cleanWordForComp(usrWords[j]);
-        if (expClean === usrClean) {
-          exactCount++;
-          parts.push(`<span class="diff-ok">${esc(expWords[i])}</span>`);
-        } else {
-          parts.push(`<span class="diff-err" title="انتبه للحرف الكبير (Großschreibung)">${esc(usrWords[j])}</span><span class="diff-exp">${esc(expWords[i])}</span>`);
-        }
-        i++; j++;
-      } else if (i < m && (j === n || dp[i + 1][j] >= dp[i][j + 1])) {
-        parts.push(`<span class="diff-exp" title="كلمة ناقصة">${esc(expWords[i])}</span>`);
-        i++;
-      } else {
-        extraWrong++;
-        parts.push(`<span class="diff-err" title="كلمة زائدة أو مختلفة">${esc(usrWords[j])}</span>`);
-        j++;
-      }
-    }
-
-    const pct = m ? Math.max(0, Math.round(((exactCount - extraWrong * 0.25) / m) * 100)) : 0;
-    return { html: parts.join(" "), pct, isPerfect: exactCount === m && extraWrong === 0 };
+    return window.LBUtils.lcsWordDiff(userText, targetText, { checkCase: true, penalizeExtra: true });
   }
 
   function renderDictationBody() {
@@ -662,7 +642,17 @@ window.LBLabs = (function () {
         const val = body.querySelector("#dictTypeInput").value;
         const diff = buildWordDiffHtml(val, item.de);
         window.LBStorage.recordSkillActivity("dictations", 1);
-        if (window.LBSfx) { if (diff.pct >= 85) window.LBSfx.playCorrect(); else window.LBSfx.playWrong(); }
+        if (window.LBInsights && window.LBInsights.markPracticeActivity) window.LBInsights.markPracticeActivity();
+        dictScores[dictIdx] = Math.max(dictScores[dictIdx] || 0, diff.pct);
+        const mastCheck = checkDictationMasteryProgress();
+        if (window.LBSfx) {
+          if (mastCheck && mastCheck.newlyEarned && mastCheck.newlyEarned.includes("diamond")) window.LBSfx.playCelebrate();
+          else if (diff.pct >= 80) window.LBSfx.playCorrect();
+          else window.LBSfx.playWrong();
+        }
+        const mastBanner = (mastCheck && mastCheck.passed)
+          ? `<div style="direction:rtl; text-align:right; font-family:var(--font-ar); margin-top:8px; padding:8px 10px; border-radius:10px; background:var(--success-soft); border:1px solid var(--success-border); color:var(--success); font-size:12.2px; font-weight:800;">${mastCheck.newlyEarned && mastCheck.newlyEarned.includes("diamond") ? "💎✓✓✓ مبروك! حصلت على النجمة الماسية و3 علامات صح للنص!" : `✅ تم اجتياز شرط الإملاء العشوائي بمتوسط ${mastCheck.avgPct}%!`}</div>`
+          : "";
         resBox.innerHTML = `
           <div class="dictation-diff-box">
             <div style="direction:rtl; text-align:right; font-family:var(--font-ar); font-size:12.5px; font-weight:800; color:${diff.isPerfect ? "var(--success)" : "var(--warning)"}; margin-bottom:6px;">
@@ -670,6 +660,7 @@ window.LBLabs = (function () {
             </div>
             <div>${diff.html}</div>
             ${item.ar ? `<div style="direction:rtl; text-align:right; font-family:var(--font-ar); font-size:12.5px; color:var(--text-secondary); margin-top:7px;">${esc(item.ar)}</div>` : ""}
+            ${mastBanner}
           </div>
         `;
       });
@@ -708,6 +699,12 @@ window.LBLabs = (function () {
       body.querySelector("#dictCheckOrderBtn").addEventListener("click", () => {
         const diff = buildWordDiffHtml(placed.map((p) => p.w).join(" "), item.de);
         window.LBStorage.recordSkillActivity("dictations", 1);
+        if (window.LBInsights && window.LBInsights.markPracticeActivity) window.LBInsights.markPracticeActivity();
+        dictScores[dictIdx] = Math.max(dictScores[dictIdx] || 0, diff.pct);
+        const ordMast = checkDictationMasteryProgress();
+        if (ordMast && ordMast.passed) {
+          window.LBApp.showToast(ordMast.newlyEarned && ordMast.newlyEarned.includes("diamond") ? "💎✓✓✓ مبروك! حصلت على النجمة الماسية و3 علامات صح للنص!" : "✅ تم اجتياز شرط الإملاء العشوائي!");
+        }
         if (window.LBSfx) { if (diff.isPerfect) window.LBSfx.playCorrect(); else window.LBSfx.playWrong(); }
         resBox.innerHTML = `
           <div class="dictation-diff-box">
@@ -721,20 +718,50 @@ window.LBLabs = (function () {
     }
   }
 
-  function openDictationLab() {
+  function checkDictationMasteryProgress() {
+    const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    if (!story || !window.LBStorage.updateStoryMastery) return null;
+    const solvedVals = Object.values(dictScores);
+    const targetNeeded = Math.min(dictSentences.length, dictDeepFlowMode ? dictSentences.length : 3);
+    if (solvedVals.length < targetNeeded || targetNeeded < 2) return null;
+
+    const avgPct = Math.round(solvedVals.reduce((a, b) => a + b, 0) / solvedVals.length);
+    if (avgPct < 75) return { passed: false, avgPct };
+
+    const res = window.LBStorage.updateStoryMastery(story.id, {
+      dictationPassed: true,
+      dictationBestPct: Math.max(avgPct, window.LBStorage.getStoryMastery(story.id).dictationBestPct || 0)
+    });
+    if (window.LBQuiz && window.LBQuiz.renderExercises) window.LBQuiz.renderExercises(story);
+    if (window.LBApp && window.LBApp.refreshCounters) window.LBApp.refreshCounters();
+    return { passed: true, avgPct, newlyEarned: res.newlyEarned };
+  }
+
+  function openDictationLab(opts = {}) {
     const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
     if (!story) { window.LBApp.showToast("افتح قصة أولاً لتشغيل مختبر الإملاء."); return; }
-    dictSentences = extractStorySentences(story);
-    if (!dictSentences.length) return;
+    const allSents = extractStorySentences(story);
+    if (!allSents.length) return;
+
+    dictDeepFlowMode = !!(opts && opts.deepFlow);
+    dictScores = {};
+    if (dictDeepFlowMode) {
+      const rich = allSents.filter((s) => s.de.split(/\s+/).length >= 5);
+      const pool = rich.length >= 3 ? rich : allSents;
+      const targetCnt = Math.min(pool.length, pool.length >= 4 ? 3 : 2);
+      dictSentences = shuffle(pool).slice(0, targetCnt);
+    } else {
+      dictSentences = allSents;
+    }
+
     dictIdx = 0;
     dictHintWords = 0;
 
-    const modal = document.getElementById("dictationModal");
-    if (!modal) return;
-    document.getElementById("dictationStoryTitle").textContent = `${story.titleDe} — ${story.titleAr}`;
+    document.getElementById("dictationStoryTitle").textContent = dictDeepFlowMode
+      ? `💎 تحدّي الإملاء العشوائي (${dictSentences.length} جمل) — ${story.titleDe}`
+      : `${story.titleDe} — ${story.titleAr}`;
     renderDictationBody();
-    modal.classList.add("open");
-    if (window.LBHistory) window.LBHistory.pushOverlay("dictationModal");
+    window.LBUtils.openModal("dictationModal");
     setTimeout(() => speakDictation(dictSentences[0].de, false), 220);
   }
 
@@ -1089,16 +1116,10 @@ window.LBLabs = (function () {
     // Dictation Lab modal wires
     const dictBtn = document.getElementById("openDictationBtn");
     if (dictBtn) dictBtn.addEventListener("click", openDictationLab);
-    const closeDictBtn = document.getElementById("closeDictationModalBtn");
-    if (closeDictBtn) closeDictBtn.addEventListener("click", () => closeDictationLab(false));
-    const dictModal = document.getElementById("dictationModal");
-    if (dictModal) dictModal.addEventListener("click", (e) => { if (e.target === dictModal) closeDictationLab(false); });
+    window.LBUtils.wireModal("dictationModal", { closeBtnId: "closeDictationModalBtn", onClose: closeDictationLab });
 
     // Blitz Modal wires
-    const closeBlitzBtn = document.getElementById("closeBlitzModalBtn");
-    if (closeBlitzBtn) closeBlitzBtn.addEventListener("click", () => closeWeaknessBlitz(false));
-    const blitzModal = document.getElementById("blitzModal");
-    if (blitzModal) blitzModal.addEventListener("click", (e) => { if (e.target === blitzModal) closeWeaknessBlitz(false); });
+    window.LBUtils.wireModal("blitzModal", { closeBtnId: "closeBlitzModalBtn", onClose: closeWeaknessBlitz });
   }
 
   return {
@@ -1108,6 +1129,7 @@ window.LBLabs = (function () {
     toggleGenderLens,
     getGenderFromLemma,
     applyClozeMode,
+    getActiveClozeMode: () => clozeMode,
     handleReaderBlankClick,
     wireVoiceMirrorBar,
     cleanupMirrorRecording,

@@ -127,14 +127,7 @@ window.LBAnki = (function () {
     return sentenceSafe;
   }
 
-  function shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
+  const shuffle = (arr) => window.LBUtils.shuffle(arr);
 
   function buildSpacedBidirectionalCards(items) {
     const N = items.length;
@@ -393,15 +386,7 @@ window.LBAnki = (function () {
   }
 
   function downloadFile(filename, content) {
-    const blob = new Blob(["\uFEFF" + content], { type: "text/plain;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = filename;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.LBUtils.downloadBlob("\uFEFF" + content, filename, "text/plain;charset=utf-8");
   }
 
   function openForSingleStory(storyId) {

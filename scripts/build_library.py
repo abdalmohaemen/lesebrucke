@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LeseBrücke V13.4 — Multi-Voice HD Neural German Studio, Millisecond Karaoke & Cloud Catalog Builder
+LeseBrücke V14.1 — Multi-Voice HD Neural German Studio, Millisecond Karaoke & Cloud Catalog Builder
 Supports Microsoft's ultra-natural Multilingual HD German voices (Florian HD, Seraphina HD)
 alongside Conrad & Katja, with automatic WordBoundary + SentenceBoundary karaoke alignment!
 """
@@ -750,6 +750,26 @@ async def main():
             "voice": primary_v["voiceId"] if primary_v else VOICE_CATALOG[target_voice_keys[0]]["voiceId"],
             "voices": voices_list,
         })
+
+    # P1 Fix: Clean up orphaned catalog JSONs & audio files whose source story was removed!
+    active_ids = set(stories_by_id.keys())
+    for old_cat in CATALOG_DIR.glob("*.json"):
+        if old_cat.stem not in active_ids:
+            try:
+                old_cat.unlink()
+                print(f"  [CLEANUP] Removed orphaned catalog file: {old_cat.name}")
+            except Exception:
+                pass
+    for old_aud in AUDIO_DIR.glob("*"):
+        if old_aud.name == ".gitkeep" or not old_aud.is_file():
+            continue
+        base_sid = old_aud.name.split("__")[0].split(".")[0]
+        if base_sid and base_sid not in active_ids:
+            try:
+                old_aud.unlink()
+                print(f"  [CLEANUP] Removed orphaned audio file: {old_aud.name}")
+            except Exception:
+                pass
 
     catalog_payload = {
         "schema": "lesebruecke-catalog-v2",

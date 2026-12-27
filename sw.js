@@ -1,11 +1,11 @@
-/* LeseBrücke V13.6 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
+/* LeseBrücke V14.1 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
    - ALL App Shell files (index.html + CSS + JS) are strictly Cache-First from the SAME active CACHE_VERSION!
    - When a new version is deployed to GitHub Pages, the new SW atomically caches EVERY critical file into the
      new cache version (failing install cleanly if offline/interrupted so broken partial caches NEVER activate),
      then swaps atomically upon user clicking "تحديث الآن ↻" (SKIP_WAITING)!
    - bundle-sources.js (~1MB duplicate) completely eliminated from precache! */
 const CACHE_PREFIX = "lesebruecke-pwa-";
-const CACHE_VERSION = "lesebruecke-pwa-v13.6.1";
+const CACHE_VERSION = "lesebruecke-pwa-v14.1.0";
 
 const CRITICAL_ASSETS = [
   "./",
@@ -15,6 +15,7 @@ const CRITICAL_ASSETS = [
   "./assets/css/reader.css",
   "./assets/css/components.css",
   "./assets/css/pdf.css",
+  "./assets/js/core-utils.js",
   "./content/registry.js",
   "./content/stories/story-01.js",
   "./content/stories/story-02.js",
@@ -99,8 +100,15 @@ self.addEventListener("fetch", (event) => {
 
   const url = new URL(req.url);
 
-  // NEVER intercept external APIs (GitHub Gist Sync, MP3 TTS servers, Google Translate)
+  // NEVER intercept external APIs (GitHub Gist Sync, Groq/Gemini AI, Google Translate)
   if (url.origin !== self.location.origin) return;
+
+  // P0 Fix: NEVER duplicate dynamic Cloud Library MP3s/timings/story JSONs inside CacheStorage!
+  // They are explicitly stored offline inside IndexedDB (`LeseBrueckeAudioDB_v1` & `LeseBrueckeStateDB_v1`),
+  // so bypassing CacheStorage eliminates 2x storage bloat and guarantees fresh audio after regeneration!
+  if (url.pathname.includes("/content/audio/") || url.pathname.includes("/content/catalog/")) {
+    return;
+  }
 
   // Always network-first (no-store) for version.json AND content/catalog.json so new cloud stories & updates appear immediately!
   if (url.pathname.endsWith("/version.json") || url.pathname === "/version.json" || url.pathname.endsWith("/content/catalog.json")) {

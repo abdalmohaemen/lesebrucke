@@ -1,4 +1,4 @@
-/* LeseBrücke V13.6 Dual-Mode Standalone Single-File HTML Exporter
+/* LeseBrücke V14.1 Dual-Mode Standalone Single-File HTML Exporter
    - Zero startup bloat: fetches CSS, JS, HTML template & SVG images ON DEMAND at export time (works 100% offline via SW cache!)
    - Infinite Self-Replication: also reads inline data-lb-css styles, data-lb-js scripts, and #lbCleanBodyTpl inside Standalone files!
    - Mode 1 (Personal): Full platform + all stories + all personal progress/vocab/SRS/sessions
@@ -16,12 +16,13 @@ window.LBHtmlExporter = (function () {
   };
 
   const JS_ORDER = [
-    "registry", "history", "storage", "sfx", "insights", "reader", "audio",
+    "coreUtils", "registry", "history", "storage", "sfx", "insights", "reader", "audio",
     "labs", "openTools", "science", "flow", "quiz", "ankiStudio", "vault",
     "anki", "pdf", "htmlExport", "aiSync", "cloudSync", "catalogManager", "aiTutor", "pwaManager", "app"
   ];
 
   const JS_PATHS = {
+    coreUtils: "./assets/js/core-utils.js",
     registry: "./content/registry.js",
     history: "./assets/js/history-nav.js",
     storage: "./assets/js/storage.js",
@@ -177,19 +178,20 @@ window.LBHtmlExporter = (function () {
       seedScript = `${TAG_SC_OPEN}>window.LB_STORAGE_NAMESPACE = ${JSON.stringify(cleanNs)};${TAG_SC_CLOSE}`;
     }
 
-    const engineOrder = JS_ORDER.filter((k) => k !== "registry");
+    const engineOrder = JS_ORDER.filter((k) => k !== "registry" && k !== "coreUtils");
     const engineScripts = engineOrder
       .filter((k) => jsMap[k])
       .map((k) => `${TAG_SC_OPEN} data-lb-js="${k}">\n${safeInlineScript(jsMap[k])}\n${TAG_SC_CLOSE}`)
       .join("\n");
 
-    const registryScript = jsMap.registry
+    const coreUtilsScript = jsMap.coreUtils ? `${TAG_SC_OPEN} data-lb-js="coreUtils">\n${safeInlineScript(jsMap.coreUtils)}\n${TAG_SC_CLOSE}\n` : "";
+    const registryScript = coreUtilsScript + (jsMap.registry
       ? `${TAG_SC_OPEN} data-lb-js="registry">\n${safeInlineScript(jsMap.registry)}\n${TAG_SC_CLOSE}`
-      : "";
+      : "");
 
     const pageTitle = includeUserState
-      ? "LeseBrücke V13.6 — نسختي الشخصية الأوفلاين"
-      : "LeseBrücke V13.6 — منصة تعلم الألمانية الأوفلاين";
+      ? "LeseBrücke V14.1 — نسختي الشخصية الأوفلاين"
+      : "LeseBrücke V14.1 — منصة تعلم الألمانية الأوفلاين";
 
     return `<!DOCTYPE html>
 <html lang="ar" dir="rtl">
@@ -271,15 +273,7 @@ ${engineScripts}
         ? `LeseBruecke-Personal-${dateStr}.html`
         : `LeseBruecke-Share-Clean-${dateStr}.html`;
 
-      const blob = new Blob([html], { type: "text/html;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      window.LBUtils.downloadBlob(html, fileName, "text/html;charset=utf-8");
       const kb = Math.round(html.length / 1024);
       window.LBApp.showToast(
         exportMode === "personal"

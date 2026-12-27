@@ -6,22 +6,9 @@ window.LBQuiz = (function () {
   let activeStory = null;
   const manualUnlockedStages = {}; // { [storyId]: Set<number> } for optional early skip
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
-  function shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
+  const shuffle = (arr) => window.LBUtils.shuffle(arr);
 
   function getSavedMap() {
     return activeStory ? window.LBStorage.getStoryQuizAnswers(activeStory.id) : {};
@@ -220,6 +207,53 @@ window.LBQuiz = (function () {
         </div>
       ` : "";
 
+      const mast = window.LBStorage.getStoryMastery ? window.LBStorage.getStoryMastery(story.id) : {};
+      const deepFlowCardHtml = `
+        <div class="deep-flow-hub" id="deepFlowHubBox">
+          <div class="deep-flow-head">
+            <div>
+              <strong>🌊 التدفق العميق للنص — هل تتعمّق الآن أم تنتقل لدرس آخر؟</strong>
+              <div style="font-size:11.8px; color:var(--text-secondary);">أكمل مراحل التدفق العميق لتحصد النجوم وتُسجَّل في إنجازاتك:</div>
+            </div>
+          </div>
+
+          <div class="mastery-tier-grid">
+            <div class="mastery-tier-card ${mast.whiteStarAt ? "earned-white" : ""}">
+              <div class="mastery-tier-title">
+                <span>☆ النجمة البيضاء <span class="check-pair">✓✓</span></span>
+                <span class="tier-state">${mast.whiteStarAt ? "مكتملة ✓" : `${(mast.clozeGeneral ? 1 : 0) + (mast.clozeArticles ? 1 : 0)}/2`}</span>
+              </div>
+              <div class="mastery-tier-actions">
+                <button type="button" class="tier-step-btn ${mast.clozeGeneral ? "done" : ""}" data-df-cloze="mixed">${mast.clozeGeneral ? "✓" : "○"} إخفاء Cloze</button>
+                <button type="button" class="tier-step-btn ${mast.clozeArticles ? "done" : ""}" data-df-cloze="articles">${mast.clozeArticles ? "✓" : "○"} الأجناس (der/die/das)</button>
+              </div>
+            </div>
+
+            <div class="mastery-tier-card ${mast.orangeStarAt ? "earned-orange" : ""}">
+              <div class="mastery-tier-title">
+                <span>🟠★ النجمة البرتقالية</span>
+                <span class="tier-state">${mast.orangeStarAt ? "مكتملة ✓" : `${(mast.clozePreps ? 1 : 0) + (mast.clozePrimary ? 1 : 0)}/2`}</span>
+              </div>
+              <div class="mastery-tier-actions">
+                <button type="button" class="tier-step-btn ${mast.clozePreps ? "done" : ""}" data-df-cloze="prepositions">${mast.clozePreps ? "✓" : "○"} حروف الجر</button>
+                <button type="button" class="tier-step-btn ${mast.clozePrimary ? "done" : ""}" data-df-cloze="primary">${mast.clozePrimary ? "✓" : "○"} الكلمات الأساسية</button>
+              </div>
+            </div>
+
+            <div class="mastery-tier-card ${mast.diamondStarAt ? "earned-diamond" : ""}">
+              <div class="mastery-tier-title">
+                <span>💎 النجمة الماسية <span class="check-pair">✓✓✓</span></span>
+                <span class="tier-state">${mast.diamondStarAt ? "مكتملة ✓" : `${(mast.dictationPassed ? 1 : 0) + (mast.backTransPassed ? 1 : 0)}/2`}</span>
+              </div>
+              <div class="mastery-tier-actions">
+                <button type="button" class="tier-step-btn ${mast.dictationPassed ? "done" : ""}" id="dfStartDictationBtn">${mast.dictationPassed ? "✓" : "○"} إملاء (2–3 جمل عشوائية)</button>
+                <button type="button" class="tier-step-btn ${mast.backTransPassed ? "done" : ""}" id="dfStartBackTransBtn">${mast.backTransPassed ? "✓" : "○"} استرجاع عكسي (3–5 جمل)</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
+
       completeHtml = `
         <div class="quiz-complete-card" id="quizAllDoneCard">
           <h4>🎉 أحسنت! أنهيت جميع اختبارات هذا الدرس</h4>
@@ -229,8 +263,9 @@ window.LBQuiz = (function () {
             if (!fl) return "";
             return `<div style="margin:8px 0 12px;"><span class="fluency-pill ${fl.tier}">🎯 مقياس الفهم الحقيقي: <b class="ltr-isolate num-tab">${fl.pct}%</b> — ${esc(fl.verdictAr)}</span></div>`;
           })()}
+          ${deepFlowCardHtml}
           ${nextPromptHtml}
-          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+          <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:8px;">
             <button type="button" class="btn btn-primary btn-sm" id="quizDoneBuiltInAnkiBtn">🧠 راجع كلمات الدرس في Anki المدمج</button>
             <button type="button" class="btn btn-secondary btn-sm" id="quizDoneExportAnkiBtn">📤 تصدير خارجي لـ Anki</button>
             <button type="button" class="btn btn-secondary btn-sm" id="quizDoneBackLibBtn">📚 العودة للمكتبة</button>
@@ -293,7 +328,30 @@ window.LBQuiz = (function () {
       });
     });
 
-    // Wire completion card buttons
+    // Wire Deep Flow Hub & completion card buttons
+    shell.querySelectorAll("[data-df-cloze]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const mode = btn.dataset.dfCloze;
+        if (window.LBLabs && window.LBLabs.applyClozeMode) {
+          window.LBLabs.applyClozeMode(mode);
+          const paper = document.getElementById("readerPaper");
+          if (paper) paper.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+      });
+    });
+    const dfDictBtn = shell.querySelector("#dfStartDictationBtn");
+    if (dfDictBtn) {
+      dfDictBtn.addEventListener("click", () => {
+        if (window.LBLabs && window.LBLabs.openDictationLab) window.LBLabs.openDictationLab({ deepFlow: true });
+      });
+    }
+    const dfBtBtn = shell.querySelector("#dfStartBackTransBtn");
+    if (dfBtBtn) {
+      dfBtBtn.addEventListener("click", () => {
+        if (window.LBScience && window.LBScience.openBackTransModal) window.LBScience.openBackTransModal();
+      });
+    }
+
     const doneBuiltInBtn = shell.querySelector("#quizDoneBuiltInAnkiBtn");
     if (doneBuiltInBtn) {
       doneBuiltInBtn.addEventListener("click", () => {
@@ -460,6 +518,7 @@ window.LBQuiz = (function () {
           const targetSeq = item.correctTokens.map((t) => t.toLowerCase()).join(" ");
           const isOk = userSeq === targetSeq;
 
+          if (window.LBInsights && window.LBInsights.markPracticeActivity) window.LBInsights.markPracticeActivity();
           window.LBStorage.saveQuizAnswer(activeStory.id, key, { isOk }, item.tag || null);
           if (window.LBSfx) { if (isOk) window.LBSfx.playCorrect(); else window.LBSfx.playWrong(); }
 
@@ -480,7 +539,8 @@ window.LBQuiz = (function () {
             if (getSavedMap()[key]) return;
             const chosen = Number(btn.dataset.optIdx);
             const isOk = chosen === item.correctIndex;
-            window.LBStorage.saveQuizAnswer(activeStory.id, key, { chosen, isOk }, grammarTag);
+            if (window.LBInsights && window.LBInsights.markPracticeActivity) window.LBInsights.markPracticeActivity();
+          window.LBStorage.saveQuizAnswer(activeStory.id, key, { chosen, isOk }, grammarTag);
 
             card.querySelectorAll(".quiz-choice-btn").forEach((b) => {
               b.disabled = true;

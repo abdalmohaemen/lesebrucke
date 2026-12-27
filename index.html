@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png" />
-  <title>LeseBrücke V13.6 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
+  <title>LeseBrücke V14.1 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
   <link rel="stylesheet" href="assets/css/theme.css" />
   <link rel="stylesheet" href="assets/css/reader.css" />
   <link rel="stylesheet" href="assets/css/components.css" />
@@ -85,7 +85,7 @@
           <div class="brand-mark">LB</div>
           <div class="brand-text">
             <h1>LeseBrücke</h1>
-            <span class="brand-ver ltr-isolate">V13.6</span>
+            <span class="brand-ver ltr-isolate">V14.1</span>
           </div>
         </div>
       </div>
@@ -260,7 +260,8 @@
 
         <div class="cloze-bar" id="clozeTrainerBar">
           <div class="cloze-mode-pills">
-            <button type="button" class="cloze-pill-btn active" data-cloze-mode="articles">الأدوات (Kasus)</button>
+            <button type="button" class="cloze-pill-btn" data-cloze-mode="mixed">إخفاء Cloze</button>
+            <button type="button" class="cloze-pill-btn active" data-cloze-mode="articles">الأجناس (der/die/das)</button>
             <button type="button" class="cloze-pill-btn" data-cloze-mode="prepositions">حروف الجر</button>
             <button type="button" class="cloze-pill-btn" data-cloze-mode="primary">الأساسية</button>
           </div>
@@ -912,7 +913,7 @@
       <div style="background:var(--bg-elevated); border:1px solid var(--success-border); border-radius:13px; padding:11px 13px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <div style="min-width:0; flex:1;">
           <strong style="display:block; font-size:13.2px;">📲 التطبيق والتحديث التلقائي (PWA)</strong>
-          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V13.6.0 • جاهز للعمل أوفلاين</span>
+          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V14.1.0 • جاهز للعمل أوفلاين</span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-success btn-sm" id="settingsInstallPwaBtn" style="display:none;">📲 تثبيت كتطبيق</button>
@@ -1289,52 +1290,25 @@
   <div class="modal-overlay" id="mp3Modal">
     <div class="modal-box">
       <div class="panel-header" style="margin-bottom:8px;">
-        <h3>🎵 تصدير وإرفاق الصوت (MP3)</h3>
+        <h3>🎵 إدارة الصوت الأوفلاين (MP3)</h3>
         <button class="icon-btn" id="closeMp3ModalBtn">✕</button>
       </div>
       <div id="mp3ModalStoryTitle" style="font-size:13px; color:var(--accent); font-weight:700; margin-bottom:14px;"></div>
 
-      <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:14px; padding:14px; margin-bottom:14px;">
-        <strong style="display:block; font-size:14.2px; margin-bottom:6px;">⬇️ تصدير النص الألماني المسموع كملف MP3</strong>
-        <p style="margin:0 0 10px; font-size:12.6px; color:var(--text-secondary); line-height:1.55;">
-          يولّد ملف <code>.mp3</code> حقيقي عبر <strong>5 خوادم صوت ألمانية متعاقبة تلقائياً</strong> مع دمج نظيف لإطارات الصوت (يتطلب إنترنت لحظة التصدير فقط، ثم يعمل 100% أوفلاين).
+      <div style="background:var(--bg-elevated); border:1px solid var(--info-border); border-radius:14px; padding:13px 14px; margin-bottom:12px;">
+        <strong style="display:block; font-size:13.8px; margin-bottom:5px;">🎧 الأصوات الألمانية الطبيعية (Florian HD &amp; Seraphina HD)</strong>
+        <p style="margin:0; font-size:12.4px; color:var(--text-secondary); line-height:1.6;">
+          تتولّد أصوات HD نقية مع الكاريوكي تلقائياً عبر <strong>GitHub Actions</strong> لكل قصة في <code>content/library/</code>. يمكنك التبديل بين الأصوات أو تحميلها أوفلاين مباشرةً من الشريط العلوي للمشغّل أو من <strong>🌐 المكتبة السحابية</strong>.
         </p>
-        <div style="margin-bottom:10px;">
-          <label class="field-label" for="mp3VoiceSelect">اختر الصوت الألماني للـ MP3:</label>
-          <select class="select-control" id="mp3VoiceSelect" style="width:100%;">
-            <option value="google_de" selected>🎙️ Google Deutsch — صوت ألماني طبيعي فائق الوضوح (موصى به)</option>
-            <option value="neural_f">🎙️ Neural DE (أنثوي) — نبرة عصرية واضحة (تبديل تلقائي عند الحاجة)</option>
-            <option value="neural_m">🎙️ Neural DE (ذكري) — صوت عميق هادئ (تبديل تلقائي عند الحاجة)</option>
-          </select>
-        </div>
-        <label class="check-pill" style="margin-bottom:11px; padding:7px 10px; font-size:12.4px;">
-          <input type="checkbox" id="mp3AutoAttachCb" checked />
-          <span>💾 حفظ ملف الـ MP3 تلقائياً داخل المنصة للاستماع أوفلاين لاحقاً</span>
-        </label>
-        <button class="btn btn-primary" id="mp3GenerateDownloadBtn" style="width:100%;">⬇️ توليد وتحميل ملف MP3 الآن</button>
-
-        <div class="mp3-progress-wrap" id="mp3ProgressWrap">
-          <div id="mp3ProgressText" style="font-size:12.4px; font-weight:700; margin-bottom:6px;"></div>
-          <div class="progress-bar-track"><div class="progress-bar-fill" id="mp3ProgressFill" style="width:0%"></div></div>
-        </div>
-
-        <div id="mp3FallbackBox" style="display:none; margin-top:10px; padding:10px 12px; border-radius:11px; background:var(--warning-soft); border:1px solid var(--warning-border); font-size:12.4px; line-height:1.6;">
-          <strong>📡 تعذّر التوليد المباشر (أوفلاين أو حجب من الخادم):</strong><br/>
-          المتصفحات لا تسمح بتسجيل صوت النظام (Web Speech) أوفلاين؛ يمكنك نسخ النص الألماني الصافي بضغطة واحدة وتحويله عبر أداة مجانية ثم إرفاق الـ MP3 بالأسفل:
-          <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:8px;">
-            <button type="button" class="btn btn-secondary btn-sm" id="mp3CopyCleanFallbackBtn">📋 نسخ النص الألماني الصافي</button>
-            <a class="btn btn-info btn-sm" href="https://ttsmp3.com/text-to-speech/German/" target="_blank" rel="noopener noreferrer">🌐 فتح TTSMP3 (ألماني) ↗</a>
-          </div>
-        </div>
       </div>
 
       <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:14px; padding:14px;">
-        <strong style="display:block; font-size:14.2px; margin-bottom:6px;">📂 إرفاق ملف MP3 جاهز من جهازك (100% أوفلاين)</strong>
-        <p style="margin:0 0 10px; font-size:12.5px; color:var(--text-secondary);">
-          إذا كان لديك ملف MP3 جاهز للقصة، أرفقه هنا ليُحفظ في قاعدة بيانات المتصفح (IndexedDB) وتستمع إليه أوفلاين بتحكم كامل بالسرعة.
+        <strong style="display:block; font-size:14px; margin-bottom:6px;">📎 إرفاق ملف MP3 محلي من جهازك</strong>
+        <p style="margin:0 0 11px; font-size:12.4px; color:var(--text-secondary); line-height:1.55;">
+          لو لديك تسجيل صوتي خاص (مثل كتاب صوتي أو ملف MP3 مسجّل)، اختره ليُحفظ داخل المتصفح ويعمل أوفلاين مع هذه القصة.
         </p>
-        <button type="button" class="btn btn-secondary btn-sm" id="mp3AttachFileBtn">📂 اختيار ملف MP3 / صوتي من الجهاز</button>
-        <input type="file" id="mp3AttachFileInput" accept="audio/*,.mp3,.m4a,.wav,.ogg" hidden />
+        <input type="file" id="mp3AttachFileInput" accept="audio/mpeg,audio/mp3,audio/*" style="display:none;" />
+        <button type="button" class="btn btn-primary" id="mp3AttachFileBtn" style="width:100%;">📂 اختيار ملف MP3 من الجهاز</button>
       </div>
     </div>
   </div>
@@ -1345,6 +1319,7 @@
   <div class="toast" id="toast"></div>
 
   <!-- MODULAR CONTENT REGISTRY & STORIES -->
+  <script src="assets/js/core-utils.js"></script>
   <script src="content/registry.js"></script>
   <script src="content/stories/story-01.js"></script>
   <script src="content/stories/story-02.js"></script>

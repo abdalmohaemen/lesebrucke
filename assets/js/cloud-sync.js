@@ -22,14 +22,7 @@ window.LBCloudSync = (function () {
   let lastVisibilitySyncAt = 0;
   let lastCloudSummary = null;
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;")
-      .replace(/'/g, "&#39;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   function safeGistUrl(rawUrl) {
     const u = String(rawUrl || "").trim();
@@ -110,14 +103,25 @@ window.LBCloudSync = (function () {
     return copy;
   }
 
-  function buildCloudPayloadFromState(stateObj) {
+  function buildCloudPayloadFromState(stateObj, preservedRemoteCovers = null) {
     const copy = JSON.parse(JSON.stringify(stateObj));
-    if (!cfg.includeCovers) copy.customCovers = {};
+    if (cfg.includeCovers === false) {
+      if (preservedRemoteCovers) {
+        copy.customCovers = preservedRemoteCovers.customCovers || {};
+        copy.coverUpdatedAt = preservedRemoteCovers.coverUpdatedAt || {};
+        if (preservedRemoteCovers.deletedCustomCovers) {
+          if (!copy.deletedItems) copy.deletedItems = {};
+          copy.deletedItems.customCovers = preservedRemoteCovers.deletedCustomCovers;
+        }
+      } else {
+        copy.customCovers = {};
+      }
+    }
     const now = Date.now();
     copy.lastUpdatedAt = Math.max(Number(copy.lastUpdatedAt || 0), now);
     return {
       schema: "lesebruecke-cloud-v3",
-      appVersion: "13.6",
+      appVersion: "14.1",
       syncedAt: copy.lastUpdatedAt,
       uploadedAt: now,
       state: copy
@@ -457,6 +461,81 @@ window.LBCloudSync = (function () {
     const sumDailyAll = Object.values(mergedDaily).reduce((acc, v) => acc + Number(v || 0), 0);
     const mergedTotalSec = Math.max(sumDailyAll, Number(lSt.totalSeconds || 0), Number(rSt.totalSeconds || 0));
 
+    // Merge per-story per-device reading/listening/practice G-Counters!
+    const mergedDeviceStoryTime = {};
+    const mergedStoryTime = {};
+    const allTimedStories = new Set([
+      ...Object.keys(rSt.storyTime || {}),
+      ...Object.keys(lSt.storyTime || {}),
+      ...Object.keys(rSt.deviceStoryTime || {}),
+      ...Object.keys(lSt.deviceStoryTime || {})
+    ]);
+    allTimedStories.forEach((sid) => {
+      const rDevs = (rSt.deviceStoryTime && rSt.deviceStoryTime[sid]) || {};
+      const lDevs = (lSt.deviceStoryTime && lSt.deviceStoryTime[sid]) || {};
+      const devIds = new Set([...Object.keys(rDevs), ...Object.keys(lDevs)]);
+      let rSum = 0, lSum = 0, pSum = 0;
+      if (devIds.size > 0) {
+        mergedDeviceStoryTime[sid] = {};
+        devIds.forEach((did) => {
+          const rd = rDevs[did] || {};
+          const ld = lDevs[did] || {};
+          const rec = {
+            readingSec: Math.max(Number(rd.readingSec || 0), Number(ld.readingSec || 0)),
+            listeningSec: Math.max(Number(rd.listeningSec || 0), Number(ld.listeningSec || 0)),
+            practiceSec: Math.max(Number(rd.practiceSec || 0), Number(ld.practiceSec || 0))
+          };
+          mergedDeviceStoryTime[sid][did] = rec;
+          rSum += rec.readingSec;
+          lSum += rec.listeningSec;
+          pSum += rec.practiceSec;
+        });
+      }
+      const rAgg = (rSt.storyTime && rSt.storyTime[sid]) || {};
+      const lAgg = (lSt.storyTime && lSt.storyTime[sid]) || {};
+      const readingSec = Math.max(rSum, Number(rAgg.readingSec || 0), Number(lAgg.readingSec || 0));
+      const listeningSec = Math.max(lSum, Number(rAgg.listeningSec || 0), Number(lAgg.listeningSec || 0));
+      const practiceSec = Math.max(pSum, Number(rAgg.practiceSec || 0), Number(lAgg.practiceSec || 0));
+      mergedStoryTime[sid] = { readingSec, listeningSec, practiceSec, totalSec: readingSec + listeningSec + practiceSec };
+    });
+
+    // Merge 3-Tier storyMastery (monotonic OR for completed flags & stars!)
+    const mergedStoryMastery = {};
+    const allMastIds = new Set([...Object.keys(R.storyMastery || {}), ...Object.keys(L.storyMastery || {})]);
+    allMastIds.forEach((sid) => {
+      if (deletedActiveStories.has(sid)) return;
+      const lm = (L.storyMastery && L.storyMastery[sid]) || {};
+      const rm = (R.storyMastery && R.storyMastery[sid]) || {};
+      const lHint = typeof lm.backTransHintRatio === "number" ? lm.backTransHintRatio : null;
+      const rHint = typeof rm.backTransHintRatio === "number" ? rm.backTransHintRatio : null;
+      const bestHint = (lHint !== null && rHint !== null) ? Math.min(lHint, rHint) : (lHint !== null ? lHint : rHint);
+      const minPos = (a, b) => (a && b) ? Math.min(a, b) : (a || b || 0);
+      mergedStoryMastery[sid] = {
+        clozeGeneral: !!(lm.clozeGeneral || rm.clozeGeneral),
+        clozeArticles: !!(lm.clozeArticles || rm.clozeArticles),
+        clozePreps: !!(lm.clozePreps || rm.clozePreps),
+        clozePrimary: !!(lm.clozePrimary || rm.clozePrimary),
+        dictationPassed: !!(lm.dictationPassed || rm.dictationPassed),
+        dictationBestPct: Math.max(Number(lm.dictationBestPct || 0), Number(rm.dictationBestPct || 0)),
+        backTransPassed: !!(lm.backTransPassed || rm.backTransPassed),
+        backTransHintRatio: bestHint,
+        whiteStarAt: minPos(Number(lm.whiteStarAt || 0), Number(rm.whiteStarAt || 0)),
+        orangeStarAt: minPos(Number(lm.orangeStarAt || 0), Number(rm.orangeStarAt || 0)),
+        diamondStarAt: minPos(Number(lm.diamondStarAt || 0), Number(rm.diamondStarAt || 0)),
+        updatedAt: Math.max(Number(lm.updatedAt || 0), Number(rm.updatedAt || 0))
+      };
+    });
+
+    const lBt = L.btTelemetry || {};
+    const rBt = R.btTelemetry || {};
+    const mergedBtTelemetry = {
+      sessions: Math.max(Number(lBt.sessions || 0), Number(rBt.sessions || 0)),
+      totalSentences: Math.max(Number(lBt.totalSentences || 0), Number(rBt.totalSentences || 0)),
+      totalHintsUsed: Math.max(Number(lBt.totalHintsUsed || 0), Number(rBt.totalHintsUsed || 0)),
+      avgHintRatio: Number(lBt.sessions || 0) >= Number(rBt.sessions || 0) ? Number(lBt.avgHintRatio || 0) : Number(rBt.avgHintRatio || 0),
+      hardWordHints: Array.from(new Set([...(lBt.hardWordHints || []), ...(rBt.hardWordHints || [])])).slice(0, 24)
+    };
+
     // Union saved sessions by ID, respecting session deletion tombstones -> ZERO resurrection!
     const sessMap = new Map();
     const considerSession = (s) => {
@@ -552,9 +631,13 @@ window.LBCloudSync = (function () {
       studyStats: {
         dailySeconds: mergedDaily,
         deviceDailySeconds: mergedDeviceDaily,
+        storyTime: mergedStoryTime,
+        deviceStoryTime: mergedDeviceStoryTime,
         totalSeconds: mergedTotalSec,
         sessions: mergedSessions
       },
+      storyMastery: mergedStoryMastery,
+      btTelemetry: mergedBtTelemetry,
       deletedStoryIds: tombstones.stories,
       deletedItems: tombstones,
       customCovers: mergedCovers,
@@ -666,8 +749,8 @@ window.LBCloudSync = (function () {
     return null;
   }
 
-  async function pushStateToGist(stateObj, existingGistId) {
-    const payload = buildCloudPayloadFromState(stateObj);
+  async function pushStateToGist(stateObj, existingGistId, preservedRemoteCovers = null) {
+    const payload = buildCloudPayloadFromState(stateObj, preservedRemoteCovers);
     const contentStr = JSON.stringify(payload);
     const body = JSON.stringify({
       description: GIST_DESC,
@@ -734,6 +817,7 @@ window.LBCloudSync = (function () {
     if (window.LBAiSync) window.LBAiSync.render();
     if (window.LBScience) window.LBScience.renderHomeScienceBlocks();
     if (window.LBFlow) window.LBFlow.renderHomeFlowStrip();
+    if (window.LBUtils) window.LBUtils.emit("data:synced", { timestamp: finalTs });
   }
 
   /**
@@ -843,7 +927,14 @@ window.LBCloudSync = (function () {
       }
 
       if (needRemotePush) {
-        await pushStateToGist(merged, cfg.gistId);
+        const preservedRemoteCovers = (cfg.includeCovers === false && remotePayload && remotePayload.state)
+          ? {
+              customCovers: remotePayload.state.customCovers || {},
+              coverUpdatedAt: remotePayload.state.coverUpdatedAt || {},
+              deletedCustomCovers: (remotePayload.state.deletedItems && remotePayload.state.deletedItems.customCovers) || {}
+            }
+          : null;
+        await pushStateToGist(merged, cfg.gistId, preservedRemoteCovers);
       } else {
         cfg.lastSyncAt = Date.now();
         cfg.lastSyncDir = needLocalApply ? "pull" : "up_to_date";
@@ -1089,8 +1180,7 @@ window.LBCloudSync = (function () {
 
     const modal = document.getElementById("cloudSyncModal");
     if (modal) {
-      document.getElementById("closeCloudModalBtn").addEventListener("click", () => closeCloudModal(false));
-      modal.addEventListener("click", (e) => { if (e.target === modal) closeCloudModal(false); });
+      window.LBUtils.wireModal("cloudSyncModal", { closeBtnId: "closeCloudModalBtn", onClose: closeCloudModal });
 
       const toggleVisBtn = document.getElementById("cloudToggleTokenVisBtn");
       const tokInp = document.getElementById("cloudTokenInput");

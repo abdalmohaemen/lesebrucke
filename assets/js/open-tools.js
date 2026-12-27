@@ -3,13 +3,7 @@
    2) Deep Reading Pomodoro Timer (SVG Ring + Header Pill + 1-Tap Save to Session Log)
    3) Shareable High-Res HTML5 Canvas Quote Cards (4 Editorial Palettes + PNG Download) */
 window.LBOpenTools = (function () {
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   /* =========================================================
      1. INSTANT FREE-TEXT GERMAN READER

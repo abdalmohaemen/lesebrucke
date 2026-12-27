@@ -13,13 +13,7 @@ window.LBApp = (function () {
   let libraryVisibleLimit = 24;
   const expandedShelfCats = new Set(["daily", "reflective"]);
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   function showToast(msg) {
     const t = document.getElementById("toast");
@@ -562,11 +556,26 @@ window.LBApp = (function () {
       const cover = window.LBStorage.getStoryCover(story);
       const cat = window.LeseBrueckeRegistry.getCategoryById(story.category);
       const isCustom = window.LBStorage.isCustomStory(story.id);
+      const mast = window.LBStorage.getStoryMastery ? window.LBStorage.getStoryMastery(story.id) : {};
+      const stTime = window.LBStorage.getStoryTimeBreakdown ? window.LBStorage.getStoryTimeBreakdown(story.id) : { totalSec: 0, readingSec: 0, listeningSec: 0, practiceSec: 0 };
+      const checkCount = mast.diamondStarAt ? "✓✓✓" : (mast.whiteStarAt ? "✓✓" : "✓");
       const statusBadge = perf.isDone
-        ? `<span class="story-done-badge">✓ منتهي</span>`
+        ? `<span class="story-done-badge">${checkCount} منتهي</span>`
         : (perf.isOpened
           ? `<span class="story-progress-badge in_progress">⏳ قيد القراءة</span>`
           : `<span class="story-progress-badge unopened">✨ جديد</span>`);
+
+      const starBadges = [];
+      if (mast.whiteStarAt) starBadges.push(`<span class="m-star-pill is-white" title="نجمة بيضاء: Cloze + الأجناس">☆ ✓✓</span>`);
+      if (mast.orangeStarAt) starBadges.push(`<span class="m-star-pill is-orange" title="نجمة برتقالية: حروف الجر + الكلمات الأساسية">🟠★</span>`);
+      if (mast.diamondStarAt) starBadges.push(`<span class="m-star-pill is-diamond" title="نجمة ماسية: الإملاء + الاسترجاع العكسي">💎 ✓✓✓</span>`);
+
+      const masteryTimeRowHtml = (starBadges.length || stTime.totalSec >= 5)
+        ? `<div class="story-card-mastery-row">
+            ${starBadges.length ? `<div class="story-card-stars">${starBadges.join("")}</div>` : ""}
+            ${stTime.totalSec >= 5 ? `<span class="story-card-time" title="الوقت الإجمالي في النص (قراءة / استماع / حل)">⏱️ <b class="ltr-isolate num-tab">${window.LBUtils.formatDurationCompact(stTime.totalSec)}</b> <small>(📖 ${window.LBUtils.formatDurationCompact(stTime.readingSec)} • 🎧 ${window.LBUtils.formatDurationCompact(stTime.listeningSec)} • ✍️ ${window.LBUtils.formatDurationCompact(stTime.practiceSec)})</small></span>` : ""}
+          </div>`
+        : "";
 
       const manageRow = isCustom ? `
         <div class="story-card-manage-row" data-no-open="1">
@@ -592,6 +601,7 @@ window.LBApp = (function () {
             </div>
             <p class="story-card-ar">${esc(story.titleAr)}</p>
             <p class="story-card-desc">${esc(story.summaryAr)}</p>
+            ${masteryTimeRowHtml}
             <div>
               <div style="display:flex; justify-content:space-between; font-size:11.8px; color:var(--text-secondary); gap:6px;">
                 <span>التقدم: <span class="ltr-isolate num-tab">${perf.overallPct}%</span> • كلمات <span class="ltr-isolate num-tab">${perf.vocabSolved}/${perf.vocabTotal}</span></span>
@@ -897,25 +907,38 @@ window.LBApp = (function () {
     }
   }
 
+  // Fault-Isolated Module Bootstrapper: one failing module can NEVER freeze the whole platform!
+  function safeInit(modName, fn) {
+    if (typeof fn !== "function") return;
+    try {
+      fn();
+    } catch (err) {
+      window.__LB_INIT_ERRORS = window.__LB_INIT_ERRORS || [];
+      window.__LB_INIT_ERRORS.push({ module: modName, message: (err && err.message) || String(err) });
+      console.error(`[LeseBrücke safeInit] ${modName} failed:`, err);
+    }
+  }
+
   function init() {
-    applySettings();
-    window.LBReader.init();
-    if (window.LBAudioReader) window.LBAudioReader.init();
-    if (window.LBLabs) window.LBLabs.init();
-    if (window.LBOpenTools) window.LBOpenTools.init();
-    if (window.LBScience) window.LBScience.init();
-    if (window.LBFlow) window.LBFlow.init();
-    if (window.LBInsights) window.LBInsights.init();
-    if (window.LBAnkiStudio) window.LBAnkiStudio.init();
-    window.LBVault.init();
-    window.LBAnki.init();
-    window.LBPdf.init();
-    window.LBHtmlExporter.init();
-    window.LBAiSync.init();
-    if (window.LBCloudSync) window.LBCloudSync.init();
-    if (window.LBCatalog) window.LBCatalog.init();
-    if (window.LBAiTutor) window.LBAiTutor.init();
-    if (window.LBPwa) window.LBPwa.init();
+    safeInit("applySettings", applySettings);
+    safeInit("LBReader", () => window.LBReader && window.LBReader.init());
+    safeInit("LBAudioReader", () => window.LBAudioReader && window.LBAudioReader.init());
+    safeInit("LBLabs", () => window.LBLabs && window.LBLabs.init());
+    safeInit("LBOpenTools", () => window.LBOpenTools && window.LBOpenTools.init());
+    safeInit("LBScience", () => window.LBScience && window.LBScience.init());
+    safeInit("LBFlow", () => window.LBFlow && window.LBFlow.init());
+    safeInit("LBInsights", () => window.LBInsights && window.LBInsights.init());
+    safeInit("LBAnkiStudio", () => window.LBAnkiStudio && window.LBAnkiStudio.init());
+    safeInit("LBVault", () => window.LBVault && window.LBVault.init());
+    safeInit("LBAnki", () => window.LBAnki && window.LBAnki.init());
+    safeInit("LBPdf", () => window.LBPdf && window.LBPdf.init());
+    safeInit("LBHtmlExporter", () => window.LBHtmlExporter && window.LBHtmlExporter.init());
+    safeInit("LBAiSync", () => window.LBAiSync && window.LBAiSync.init());
+    safeInit("LBCloudSync", () => window.LBCloudSync && window.LBCloudSync.init());
+    safeInit("LBCatalog", () => window.LBCatalog && window.LBCatalog.init());
+    safeInit("LBAiTutor", () => window.LBAiTutor && window.LBAiTutor.init());
+    if (window.LBUtils) window.LBUtils.on("mastery:updated", () => { renderLibrary(); });
+    safeInit("LBPwa", () => window.LBPwa && window.LBPwa.init());
 
     // Navigation & Library Filters
     document.querySelectorAll(".nav-tab, .m-nav-item").forEach((tab) => {
@@ -965,14 +988,9 @@ window.LBApp = (function () {
         closeSettings(false);
         closeModal(false);
         closeSideDot(false);
-        if (window.LBAudioReader) window.LBAudioReader.closeMp3Modal(false);
-        if (window.LBLabs) { window.LBLabs.closeDictationLab(false); window.LBLabs.closeWeaknessBlitz(false); }
+        if (window.LBUtils && window.LBUtils.closeAllWiredModals) window.LBUtils.closeAllWiredModals();
         if (window.LBOpenTools) { window.LBOpenTools.closePomodoroModal(false); window.LBOpenTools.closeQuoteCardStudio(false); }
-        if (window.LBScience) window.LBScience.closeBackTransModal(false);
         if (window.LBFlow) { window.LBFlow.closeAutopilotModal(false); window.LBFlow.closeSprintModal(false); }
-        if (window.LBCloudSync) window.LBCloudSync.closeCloudModal(false);
-        if (window.LBCatalog) window.LBCatalog.closeCatalogModal(false);
-        if (window.LBAiTutor) window.LBAiTutor.closeTutorConfigModal(false);
       }
     });
 

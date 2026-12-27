@@ -6,13 +6,7 @@ window.LBReader = (function () {
   let allParaTransOpen = false;
   let suppressClickUntil = 0;
 
-  function escapeHtml(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const escapeHtml = (str) => window.LBUtils.esc(str);
 
   function extractCleanGermanParagraphs(story) {
     return (story.paragraphs || []).map((p) =>
@@ -208,7 +202,7 @@ window.LBReader = (function () {
   }
 
   function tokenizePlainFragment(fragment, pIdx, counterObj, lookupSec, customTokSet) {
-    const wordRe = /[A-Za-zÄÖÜäöüßéèêàáâîïôûÉÈÊÀÁÂÎÏÔÛ]+(?:-[A-Za-zÄÖÜäöüßéèêàáâîïôûÉÈÊÀÁÂÎÏÔÛ]+)*/g;
+    const wordRe = window.LBUtils.makeGermanWordRegex();
     let out = "";
     let last = 0;
     let m;
@@ -665,7 +659,7 @@ window.LBReader = (function () {
   }
 
   function tokenizeSentenceForInlineAudio(sentenceDe) {
-    const wordRe = /[A-Za-zÄÖÜäöüßéèêàáâîïôûÉÈÊÀÁÂÎÏÔÛ]+(?:-[A-Za-zÄÖÜäöüßéèêàáâîïôûÉÈÊÀÁÂÎÏÔÛ]+)*/g;
+    const wordRe = window.LBUtils.makeGermanWordRegex();
     let out = "";
     let last = 0;
     let m;
@@ -1334,7 +1328,7 @@ window.LBReader = (function () {
         contextSentence: entry.sentenceDe || entry.wordDe
       });
     }
-    wireMnemonicEditor(popup, entry.uid);
+    wireMnemonicEditor(popup, entry.uid, { wordDe: entry.wordDe, lemma: entry.wordDe, meaningAr: entry.meaningAr, grammarNote: entry.grammarNote || "", sentenceDe: entry.sentenceDe || "" });
     wireCrossStoryLinks(popup);
     popup.querySelector("#cnCloseBtn").addEventListener("click", () => closeVocabPopup(false));
     popup.querySelector("#cnSpeakBtn").addEventListener("click", () => speakGerman(entry.wordDe));
@@ -1399,14 +1393,7 @@ window.LBReader = (function () {
     popupEl.style.top = `${top}px`;
   }
 
-  function shuffleArray(arr) {
-    const copy = arr.slice();
-    for (let i = copy.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [copy[i], copy[j]] = [copy[j], copy[i]];
-    }
-    return copy;
-  }
+  const shuffleArray = (arr) => window.LBUtils.shuffle(arr);
 
   // Primary Vocabulary Interactive 3-Choice Pop-up
   function openVocabPopup(anchorEl, wordId, forceQuiz = false) {
@@ -1519,7 +1506,7 @@ window.LBReader = (function () {
       <div class="mnemonic-box">
         <div class="mnemonic-label">
           <span>💡 جسر التذكّر الشخصي (Mnemonic)</span>
-          <span style="font-size:10.5px; color:var(--text-muted);">يُصدّر تلقائياً لـ Anki</span>
+          <button type="button" class="btn btn-info btn-sm" id="popupAiMnemonicBtn" style="padding:2px 9px; font-size:11px; border-radius:999px;" title="دع المعلم الذكي يبتكر لك ربطاً صوتياً وبصرياً عبقرياً">✨ ربط عبقري بالـ AI</button>
         </div>
         <div class="mnemonic-row">
           <input type="text" class="input-control" id="popupMnemonicInput" placeholder="ربط صوتي أو صورة ذهنية لتثبيت الكلمة..." value="${escapeHtml(cur)}" />
@@ -1529,9 +1516,10 @@ window.LBReader = (function () {
     `;
   }
 
-  function wireMnemonicEditor(popup, uid) {
+  function wireMnemonicEditor(popup, uid, wordCtx = null) {
     const inp = popup.querySelector("#popupMnemonicInput");
     const btn = popup.querySelector("#popupMnemonicSaveBtn");
+    const aiBtn = popup.querySelector("#popupAiMnemonicBtn");
     if (!inp || !btn) return;
     const doSave = () => {
       window.LBStorage.saveMnemonic(uid, inp.value);
@@ -1539,6 +1527,36 @@ window.LBReader = (function () {
     };
     btn.addEventListener("click", doSave);
     inp.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); doSave(); } });
+
+    if (aiBtn && wordCtx) {
+      aiBtn.addEventListener("click", async () => {
+        if (!window.LBAiTutor || !window.LBAiTutor.generateGeniusMnemonic) return;
+        if (!window.LBAiTutor.isConfigured()) {
+          window.LBAiTutor.openTutorConfigModal();
+          window.LBApp.showToast("أضف مفتاح المعلم الذكي أولاً لتوليد روابط عبقرية ✨");
+          return;
+        }
+        aiBtn.disabled = true;
+        const orig = aiBtn.textContent;
+        aiBtn.textContent = "⏳ يبتكر...";
+        try {
+          const res = await window.LBAiTutor.generateGeniusMnemonic(wordCtx);
+          const text = String((res && res.compactMnemonicAr) || "").trim();
+          if (text) {
+            const full = (res.genderCueAr && !text.includes(res.genderCueAr)) ? `${text} (${res.genderCueAr})` : text;
+            inp.value = full;
+            window.LBStorage.saveMnemonic(uid, full);
+            if (window.LBSfx) window.LBSfx.playCorrect();
+            window.LBApp.showToast(`🧠 تم ابتكار وحفظ ربط عبقري${res.techniqueAr ? " (" + res.techniqueAr + ")" : ""} ✓`);
+          }
+        } catch (err) {
+          window.LBApp.showToast("⚠️ " + (err && err.message ? err.message : "تعذّر التوليد"));
+        } finally {
+          aiBtn.disabled = false;
+          aiBtn.textContent = orig;
+        }
+      });
+    }
   }
 
   function renderCrossStoryBox(wordDe) {
@@ -1620,7 +1638,7 @@ window.LBReader = (function () {
         contextSentence: vocab.sentenceDe || vocab.wordDe
       });
     }
-    wireMnemonicEditor(popup, uid);
+    wireMnemonicEditor(popup, uid, { wordDe: vocab.wordDe, lemma: vocab.lemma, meaningAr: vocab.meaningAr, grammarNote: vocab.grammarNote, sentenceDe: vocab.sentenceDe });
     wireCrossStoryLinks(popup);
     const requiz = popup.querySelector("#popupRequizBtn");
     if (requiz) requiz.addEventListener("click", () => openVocabPopup(anchorEl, vocab.id, true));
@@ -1745,6 +1763,18 @@ window.LBReader = (function () {
     window.addEventListener("scroll", closeSecMiniPill, { passive: true });
     window.addEventListener("scroll", trackVisibleParagraphForResume, { passive: true });
 
+    if (window.LBUtils) {
+      window.LBUtils.on("data:synced", () => {
+        if (currentStory && document.getElementById("view-reader")?.classList.contains("active")) {
+          const fresh = window.LBStorage.getStoryById(currentStory.id);
+          if (fresh) {
+            currentStory = fresh;
+            refreshStoryProgressUI();
+            if (window.LBQuiz && window.LBQuiz.renderExercises) window.LBQuiz.renderExercises(fresh);
+          }
+        }
+      });
+    }
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape") {
         closeVocabPopup();

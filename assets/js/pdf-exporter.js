@@ -3,13 +3,7 @@ window.LBPdf = (function () {
   let currentMode = "pro";
   let selectedStoryIds = null;
   
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   function resolveInlineCover(story) {
     const cover = window.LBStorage.getStoryCover(story);
@@ -86,7 +80,7 @@ window.LBPdf = (function () {
   function renderPdfParagraphDe(rawPara, story, hlPrimary, hlSecondary) {
     const lookupSec = hlSecondary ? buildSecondaryLookup(story.secondaryVocab) : () => null;
     const tokenRe = /\[\[([^|\]]+)\|([^\]]+)\]\]/g;
-    const wordRe = /[A-Za-zÄÖÜäöüß]+(?:-[A-Za-zÄÖÜäöüß]+)*/g;
+    const wordRe = window.LBUtils.makeGermanWordRegex();
 
     function formatPlain(seg) {
       if (!hlSecondary) return esc(seg);
@@ -519,15 +513,7 @@ window.LBPdf = (function () {
 </body>
 </html>`;
 
-    const blob = new Blob([sheet], { type: "text/html;charset=utf-8" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `LeseBruecke-PDF-${opts.mode}-${new Date().toISOString().slice(0, 10)}.html`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    window.LBUtils.downloadBlob(sheet, `LeseBruecke-PDF-${opts.mode}-${new Date().toISOString().slice(0, 10)}.html`, "text/html;charset=utf-8");
       window.LBApp.showToast("تم تحميل نسخة الطباعة المستقلة ✓");
     } catch (err) {
       window.LBApp.showToast("تعذّر تجهيز ورقة الطباعة: " + (err && err.message ? err.message : err));

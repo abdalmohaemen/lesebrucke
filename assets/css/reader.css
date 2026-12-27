@@ -2145,3 +2145,92 @@ body.focus-mode .writing-lab-shell {
   margin-top: 14px;
   animation: fadeSlide 0.24s var(--ease-spring);
 }
+
+
+/* V14.0 Achievements Stars & Per-Story Time Split */
+.v14-achievements-card {
+  background: linear-gradient(145deg, var(--bg-card) 0%, rgba(56, 189, 248, 0.07) 100%);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-lg);
+  padding: 15px 16px;
+  margin-bottom: 16px;
+}
+
+.v14-stars-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 9px;
+  margin-bottom: 12px;
+}
+
+.v14-star-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 13px;
+  padding: 10px 8px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+
+.v14-star-box.is-white { border-color: rgba(203, 213, 225, 0.55); }
+.v14-star-box.is-orange { border-color: rgba(249, 115, 22, 0.45); }
+.v14-star-box.is-diamond { border-color: rgba(56, 189, 248, 0.55); }
+
+.v14-star-ico { font-size: 13px; font-weight: 800; }
+.v14-star-box strong { font-size: 20px; line-height: 1.1; }
+.v14-star-box small { font-size: 10.6px; color: var(--text-secondary); line-height: 1.3; }
+
+.v14-time-split-box {
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  padding: 10px 12px;
+}
+
+.v14-split-bar {
+  height: 8px;
+  border-radius: 999px;
+  background: var(--bg-card);
+  overflow: hidden;
+  display: flex;
+}
+
+.v14-split-bar > span {
+  height: 100%;
+  transition: width 0.3s ease;
+}
+
+.story-card-mastery-row {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  margin: 4px 0 6px;
+}
+
+.story-card-stars {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.m-star-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 10.8px;
+  font-weight: 800;
+  border: 1px solid var(--border-subtle);
+}
+
+.m-star-pill.is-white { background: rgba(226, 232, 240, 0.16); border-color: rgba(148, 163, 184, 0.5); color: var(--text-primary); }
+.m-star-pill.is-orange { background: rgba(249, 115, 22, 0.15); border-color: rgba(249, 115, 22, 0.45); color: #f97316; }
+.m-star-pill.is-diamond { background: rgba(56, 189, 248, 0.16); border-color: rgba(56, 189, 248, 0.5); color: var(--info); }
+
+.story-card-time { font-size: 11.2px; color: var(--text-secondary); }
+.story-stars-inline { font-weight: 800; color: var(--info); }
+
+@media (max-width: 520px) {
+  .v14-stars-summary-grid { grid-template-columns: 1fr; }
+}

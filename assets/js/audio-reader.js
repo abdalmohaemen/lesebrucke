@@ -33,13 +33,7 @@ window.LBAudioReader = (function () {
   let msPerWeightUnit = 58; // Self-calibrates automatically from real German speech rate!
   let keepAliveTimer = null;
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   function loadSettings() {
     const s = window.LBStorage.getState().settings;
@@ -482,6 +476,7 @@ window.LBAudioReader = (function () {
   function togglePlayPause() {
     if (usingAttachedMp3 && audioEl && activeMp3Url) {
       if (isPlaying && !isPaused) {
+        stopTimers();
         audioEl.pause();
         isPaused = true;
         updateDockUI();
@@ -764,14 +759,12 @@ window.LBAudioReader = (function () {
     const tbMp3Btn = document.getElementById("toolbarMp3Btn");
     if (tbMp3Btn) tbMp3Btn.addEventListener("click", openMp3Modal);
 
-    const mp3Modal = document.getElementById("mp3Modal");
-    if (mp3Modal) {
-      document.getElementById("closeMp3ModalBtn").addEventListener("click", () => closeMp3Modal(false));
-      mp3Modal.addEventListener("click", (e) => { if (e.target === mp3Modal) closeMp3Modal(false); });
-      document.getElementById("mp3GenerateDownloadBtn").addEventListener("click", exportCurrentStoryAsMp3);
-
-      const attachBtn = document.getElementById("mp3AttachFileBtn");
-      const attachInput = document.getElementById("mp3AttachFileInput");
+    if (window.LBUtils) {
+      window.LBUtils.wireModal("mp3Modal", { closeBtnId: "closeMp3ModalBtn", onClose: closeMp3Modal });
+    }
+    const attachBtn = document.getElementById("mp3AttachFileBtn");
+    const attachInput = document.getElementById("mp3AttachFileInput");
+    if (attachBtn && attachInput) {
       attachBtn.addEventListener("click", () => attachInput.click());
       attachInput.addEventListener("change", async (e) => {
         const f = e.target.files[0];
@@ -790,10 +783,6 @@ window.LBAudioReader = (function () {
           window.LBApp.showToast("تعذّر حفظ ملف الصوت: " + err.message);
         }
         attachInput.value = "";
-      });
-
-      document.getElementById("mp3CopyCleanFallbackBtn").addEventListener("click", () => {
-        window.LBReader.copyGermanOnly(null);
       });
     }
 
@@ -819,7 +808,7 @@ window.LBAudioReader = (function () {
         const prefVk = (document.getElementById("dockNeuralVoiceSelect")?.value) || (window.LBStorage.getState().settings || {}).preferredNeuralVoice || "florian";
         await window.LBCatalog.downloadNeuralAudioForStoryId(story.id, prefVk);
         dlNeuralBtn.disabled = false;
-        dlNeuralBtn.textContent = "⬇️ تحميل Neural MP3";
+        dlNeuralBtn.textContent = "⬇️ تحميل صوت HD";
       });
     }
     const voiceSel = document.getElementById("dockNeuralVoiceSelect");
@@ -998,8 +987,8 @@ window.LBAudioReader = (function () {
   let activeMp3Url = null;
   let activeMp3Meta = null; // { storyId, voiceKey, dbKey, fileName, sizeBytes, labelAr }
   let activeVoiceKey = "";
+  let audioLoadSeq = 0;
   let usingAttachedMp3 = false;
-  let mp3ExportAbort = false;
 
   function openAudioDb() {
     return new Promise((resolve, reject) => {
@@ -1096,6 +1085,25 @@ window.LBAudioReader = (function () {
       return await new Promise((resolve) => {
         const tx = db.transaction(AUDIO_STORE, "readwrite");
         tx.objectStore(AUDIO_STORE).delete(storyId);
+        tx.oncomplete = () => resolve(true);
+        tx.onerror = () => resolve(false);
+      });
+    } catch (e) {
+      return false;
+    }
+  }
+
+  async function deleteStoryAudioAllVoices(baseStoryId) {
+    try {
+      const keys = await listStoredAudioIds();
+      const prefix = `${baseStoryId}::`;
+      const targets = keys.filter((k) => k === baseStoryId || String(k).startsWith(prefix));
+      if (!targets.length) return true;
+      const db = await openAudioDb();
+      return await new Promise((resolve) => {
+        const tx = db.transaction(AUDIO_STORE, "readwrite");
+        const store = tx.objectStore(AUDIO_STORE);
+        targets.forEach((k) => store.delete(k));
         tx.oncomplete = () => resolve(true);
         tx.onerror = () => resolve(false);
       });
@@ -1337,21 +1345,24 @@ window.LBAudioReader = (function () {
       if (delBtn) delBtn.style.display = "inline-flex";
       if (dlNeuralBtn) dlNeuralBtn.style.display = "none";
     } else if (catEntry && catEntry.hasAudio) {
-      bar.classList.add("open");
-      if (nameEl) nameEl.textContent = `✨ صوت HD جاهز`;
+      bar.classList.remove("open");
       if (switchBtn) switchBtn.style.display = "none";
       if (delBtn) delBtn.style.display = "none";
       if (dlNeuralBtn) dlNeuralBtn.style.display = "inline-flex";
     } else {
       bar.classList.remove("open");
+      if (dlNeuralBtn) dlNeuralBtn.style.display = "none";
     }
   }
 
   async function refreshAttachedMp3ForCurrentStory(preferredVoiceKey = "") {
+    const mySeq = ++audioLoadSeq;
     unloadActiveMp3();
     const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
     if (!story) return;
     const rec = await loadStoryMp3FromDb(story.id, preferredVoiceKey);
+    const curNow = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    if (mySeq !== audioLoadSeq || !curNow || curNow.id !== story.id) return; // Stale async load aborted!
     if (rec && rec.blob) {
       activeMp3Url = URL.createObjectURL(rec.blob);
       activeVoiceKey = rec.voiceKey || "";
@@ -1375,296 +1386,22 @@ window.LBAudioReader = (function () {
     syncMp3BarUI();
   }
 
-  // Split German text cleanly into sentence chunks <= maxLen chars for MP3 TTS synthesis
-  function chunkGermanForMp3(cleanText, maxLen = 175) {
-    const rawSents = cleanText.match(/[^.!?]+[.!?]+["”»„“]?|[^.!?]+$/g) || [cleanText];
-    const chunks = [];
-    rawSents.forEach((sent) => {
-      const s = sent.replace(/\s+/g, " ").trim();
-      if (!s) return;
-      if (s.length <= maxLen) {
-        chunks.push(s);
-      } else {
-        const parts = s.split(/(?<=[,;:])\s+/);
-        let buf = "";
-        parts.forEach((p) => {
-          if ((buf + " " + p).trim().length <= maxLen) {
-            buf = (buf + " " + p).trim();
-          } else {
-            if (buf) chunks.push(buf);
-            if (p.length <= maxLen) buf = p;
-            else {
-              const words = p.split(" ");
-              let wb = "";
-              words.forEach((w) => {
-                if ((wb + " " + w).trim().length <= maxLen) wb = (wb + " " + w).trim();
-                else { if (wb) chunks.push(wb); wb = w; }
-              });
-              buf = wb;
-            }
-          }
-        });
-        if (buf) chunks.push(buf);
-      }
-    });
-    return chunks;
-  }
-
-  // Validate that returned bytes are REAL MP3 audio (ID3 tag or MPEG sync frame 0xFF 0xE0) — never save HTML error pages!
-  function isValidMp3Bytes(bytes) {
-    if (!bytes || bytes.byteLength < 256) return false;
-    // Check ID3v2 header ("ID3")
-    if (bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) return true;
-    // Scan first 64 bytes for MPEG frame sync (11 set bits: 0xFF followed by >= 0xE0)
-    const lim = Math.min(bytes.byteLength - 1, 64);
-    for (let i = 0; i < lim; i++) {
-      if (bytes[i] === 0xff && (bytes[i + 1] & 0xe0) === 0xe0) return true;
-    }
-    return false;
-  }
-
-  // Strip leading ID3v2 header from chunks 2..N so concatenated MP3 has clean duration & zero clicks!
-  function stripLeadingId3v2(bytes) {
-    if (bytes.byteLength > 10 && bytes[0] === 0x49 && bytes[1] === 0x44 && bytes[2] === 0x33) {
-      const size =
-        ((bytes[6] & 0x7f) << 21) |
-        ((bytes[7] & 0x7f) << 14) |
-        ((bytes[8] & 0x7f) << 7) |
-        (bytes[9] & 0x7f);
-      const headerLen = 10 + size;
-      if (headerLen < bytes.byteLength - 64) {
-        return bytes.subarray(headerLen);
-      }
-    }
-    return bytes;
-  }
-
-  function base64ToUint8Array(b64) {
-    const clean = String(b64 || "").replace(/^data:[^;]+;base64,/, "").replace(/\s+/g, "");
-    const bin = atob(clean);
-    const arr = new Uint8Array(bin.length);
-    for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
-    return arr;
-  }
-
-  async function fetchWithTimeout(url, options, timeoutMs = 9500) {
-    const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), timeoutMs);
-    try {
-      const res = await fetch(url, Object.assign({}, options || {}, { signal: controller.signal }));
-      clearTimeout(timer);
-      return res;
-    } catch (e) {
-      clearTimeout(timer);
-      throw e;
-    }
-  }
-
-  // 5-Provider CORS-Safe German MP3 Failover Pipeline
-  async function fetchMp3FromProvider(provider, textChunk, voiceCode) {
-    const encoded = encodeURIComponent(textChunk);
-
-    if (provider === "tiktok_weilnet") {
-      const ttVoice = voiceCode === "neural_m" ? "de_002" : "de_001";
-      const res = await fetchWithTimeout("https://tiktok-tts.weilnet.workers.dev/api/generation", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: textChunk, voice: ttVoice })
-      }, 10000);
-      if (!res.ok) throw new Error("TT1 HTTP " + res.status);
-      const data = await res.json();
-      if (!data || !data.data) throw new Error("TT1 empty");
-      const bytes = base64ToUint8Array(data.data);
-      if (!isValidMp3Bytes(bytes)) throw new Error("TT1 invalid mp3");
-      return { bytes, label: "Neural DE (Server 1)" };
-    }
-
-    if (provider === "tiktok_weilbyte") {
-      const ttVoice = voiceCode === "neural_m" ? "de_002" : "de_001";
-      const res = await fetchWithTimeout("https://tiktok-tts.weilbyte.dev/api/generate", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text: textChunk, voice: ttVoice })
-      }, 10000);
-      if (!res.ok) throw new Error("TT2 HTTP " + res.status);
-      const data = await res.json();
-      if (!data || !data.data) throw new Error("TT2 empty");
-      const bytes = base64ToUint8Array(data.data);
-      if (!isValidMp3Bytes(bytes)) throw new Error("TT2 invalid mp3");
-      return { bytes, label: "Neural DE (Server 2)" };
-    }
-
-    if (provider === "google_codetabs") {
-      const gUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=de&q=${encoded}`;
-      const res = await fetchWithTimeout(`https://api.codetabs.com/v1/proxy?quest=${encodeURIComponent(gUrl)}`, {}, 11000);
-      if (!res.ok) throw new Error("CT HTTP " + res.status);
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (!isValidMp3Bytes(bytes)) throw new Error("CT invalid mp3");
-      return { bytes, label: "Google Deutsch (Proxy A)" };
-    }
-
-    if (provider === "google_corsproxy") {
-      const gUrl = `https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=de&q=${encoded}`;
-      const res = await fetchWithTimeout(`https://corsproxy.io/?url=${encodeURIComponent(gUrl)}`, {}, 11000);
-      if (!res.ok) throw new Error("CP HTTP " + res.status);
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (!isValidMp3Bytes(bytes)) throw new Error("CP invalid mp3");
-      return { bytes, label: "Google Deutsch (Proxy B)" };
-    }
-
-    if (provider === "google_gtx_direct") {
-      const gUrl = `https://translate.googleapis.com/translate_tts?client=gtx&ie=UTF-8&tl=de&q=${encoded}`;
-      const res = await fetchWithTimeout(gUrl, {}, 8500);
-      if (!res.ok) throw new Error("GTX HTTP " + res.status);
-      const bytes = new Uint8Array(await res.arrayBuffer());
-      if (!isValidMp3Bytes(bytes)) throw new Error("GTX invalid mp3");
-      return { bytes, label: "Google Deutsch Direct" };
-    }
-
-    throw new Error("Unknown provider");
-  }
-
-  function getProviderOrderForVoice(voiceCode) {
-    if (voiceCode === "google_de") {
-      return ["google_codetabs", "google_corsproxy", "google_gtx_direct", "tiktok_weilnet", "tiktok_weilbyte"];
-    }
-    // neural_f or neural_m -> try Neural German servers first, then seamlessly fail over to Google Deutsch
-    return ["tiktok_weilnet", "tiktok_weilbyte", "google_codetabs", "google_corsproxy", "google_gtx_direct"];
-  }
-
-  function concatMp3ChunksCleanly(arrays) {
-    const cleaned = arrays.map((arr, idx) => (idx === 0 ? arr : stripLeadingId3v2(arr)));
-    const total = cleaned.reduce((sum, a) => sum + a.byteLength, 0);
-    const merged = new Uint8Array(total);
-    let offset = 0;
-    cleaned.forEach((a) => {
-      merged.set(a, offset);
-      offset += a.byteLength;
-    });
-    return merged;
-  }
-
-  async function exportCurrentStoryAsMp3() {
-    const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
-    if (!story) {
-      window.LBApp.showToast("افتح قصة أولاً لتصدير صوتها كـ MP3.");
-      return;
-    }
-
-    const cleanText = window.LBReader.getPureGermanText(story);
-    const chunks = chunkGermanForMp3(cleanText, 165);
-    if (!chunks.length) return;
-
-    const voiceSel = document.getElementById("dockNeuralVoiceSelect");
-    const chosenVoice = voiceSel ? voiceSel.value : "google_de";
-    const autoAttach = document.getElementById("mp3AutoAttachCb")?.checked;
-    const progWrap = document.getElementById("mp3ProgressWrap");
-    const progText = document.getElementById("mp3ProgressText");
-    const progFill = document.getElementById("mp3ProgressFill");
-    const fallbackBox = document.getElementById("mp3FallbackBox");
-    const genBtn = document.getElementById("mp3GenerateDownloadBtn");
-
-    mp3ExportAbort = false;
-    if (fallbackBox) fallbackBox.style.display = "none";
-    if (progWrap) progWrap.classList.add("open");
-    if (genBtn) genBtn.disabled = true;
-
-    try {
-      const providers = getProviderOrderForVoice(chosenVoice);
-      let pinnedProvider = null;
-      let usedLabel = "";
-      const buffers = [];
-
-      for (let i = 0; i < chunks.length; i++) {
-        if (mp3ExportAbort) throw new Error("ABORTED");
-        const pct = Math.round(((i + 1) / chunks.length) * 100);
-        if (progText) {
-          progText.textContent = `⏳ جارٍ توليد الصوت (${i + 1}/${chunks.length})${usedLabel ? ` • ${usedLabel}` : ""}...`;
-        }
-        if (progFill) progFill.style.width = `${pct}%`;
-
-        let result = null;
-        const tryOrder = pinnedProvider
-          ? [pinnedProvider].concat(providers.filter((p) => p !== pinnedProvider))
-          : providers;
-
-        for (let pi = 0; pi < tryOrder.length; pi++) {
-          const prov = tryOrder[pi];
-          try {
-            result = await fetchMp3FromProvider(prov, chunks[i], chosenVoice);
-            pinnedProvider = prov;
-            usedLabel = result.label;
-            break;
-          } catch (e) {}
-        }
-
-        if (!result || !result.bytes) throw new Error("ALL_PROVIDERS_FAILED");
-        buffers.push(result.bytes);
-      }
-
-      const merged = concatMp3ChunksCleanly(buffers);
-      const mp3Blob = new Blob([merged], { type: "audio/mpeg" });
-      const safeName = (story.titleDe || story.id).replace(/[^A-Za-z0-9ÄÖÜäöüß_-]+/g, "_");
-      const fileName = `${safeName}-DE.mp3`;
-
-      const dlUrl = URL.createObjectURL(mp3Blob);
-      const a = document.createElement("a");
-      a.href = dlUrl;
-      a.download = fileName;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(dlUrl), 1500);
-
-      if (autoAttach) {
-        await saveStoryMp3ToDb(story.id, mp3Blob, fileName);
-        await refreshAttachedMp3ForCurrentStory();
-      }
-
-      if (progText) progText.textContent = `✅ تم توليد وتحميل الـ MP3 (${Math.round(mp3Blob.size / 1024)} KB • ${usedLabel})!`;
-      if (window.LBSfx) window.LBSfx.playCorrect();
-      window.LBApp.showToast(`تم تصدير «${fileName}» بنجاح 🎵✓`);
-    } catch (err) {
-      if (err && err.message === "ABORTED") {
-        if (progWrap) progWrap.classList.remove("open");
-      } else {
-        if (progWrap) progWrap.classList.remove("open");
-        if (fallbackBox) fallbackBox.style.display = "block";
-        window.LBApp.showToast("تعذّر الاتصال بخوادم MP3 — تأكد من الإنترنت أو استخدم الخيار البديل.");
-      }
-    } finally {
-      if (genBtn) genBtn.disabled = false;
-    }
-  }
+  // V14.0 Cleanup: Legacy 5-proxy client-side TTS generator removed in favor of GitHub HD Neural Studio + Local MP3 Attachment!
 
   function openMp3Modal() {
     const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
     if (!story) {
-      window.LBApp.showToast("افتح قصة أولاً للوصول إلى خيارات الـ MP3.");
+      window.LBApp.showToast("افتح قصة أولاً لإدارة صوتها الأوفلاين.");
       return;
     }
-    const modal = document.getElementById("mp3Modal");
     const titleEl = document.getElementById("mp3ModalStoryTitle");
     if (titleEl) titleEl.textContent = `${story.titleDe} — ${story.titleAr}`;
-    const fb = document.getElementById("mp3FallbackBox");
-    if (fb) fb.style.display = "none";
-    const pw = document.getElementById("mp3ProgressWrap");
-    if (pw) pw.classList.remove("open");
     syncMp3BarUI();
-    if (modal) {
-      modal.classList.add("open");
-      if (window.LBHistory) window.LBHistory.pushOverlay("mp3Modal");
-    }
+    window.LBUtils.openModal("mp3Modal");
   }
 
   function closeMp3Modal(fromHistory = false) {
-    mp3ExportAbort = true;
-    const modal = document.getElementById("mp3Modal");
-    const wasOpen = modal && modal.classList.contains("open");
-    if (modal) modal.classList.remove("open");
-    if (wasOpen && fromHistory !== true && window.LBHistory) {
-      window.LBHistory.popOverlay("mp3Modal");
-    }
+    window.LBUtils.closeModal("mp3Modal", fromHistory);
   }
 
   return {
@@ -1673,6 +1410,7 @@ window.LBAudioReader = (function () {
     closeMp3Modal,
     saveStoryAudioBundle: saveStoryMp3ToDb,
     listStoredAudioIds,
+    deleteStoryAudioAllVoices,
     refreshBarUI: syncMp3BarUI,
     refreshForStory: refreshAttachedMp3ForCurrentStory,
     hasActiveTimings: () => !!(activeMp3Timings && activeMp3Timings.words && activeMp3Timings.words.length),

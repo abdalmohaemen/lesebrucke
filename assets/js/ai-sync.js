@@ -1,4 +1,4 @@
-/* LeseBrücke V13.6 Detailed Professional AI Pedagogical Sync Engine */
+/* LeseBrücke V14.1 Detailed Professional AI Pedagogical Sync Engine */
 window.LBAiSync = (function () {
   function fmtMins(sec) {
     sec = Math.max(0, Math.floor(sec || 0));
@@ -65,7 +65,17 @@ window.LBAiSync = (function () {
       const stTag = perf.isDone ? "DONE" : (perf.isOpened ? "IN_PROGRESS" : "UNOPENED");
       const fl = window.LBStorage.getStoryFluencyScore ? window.LBStorage.getStoryFluencyScore(story) : null;
       const flStr = fl && fl.hasActivity ? ` | RealFluency98: ${fl.pct}%` : "";
-      return `  - ${story.id} | "${story.titleDe}" | Level: ${story.level} | Cat: ${story.category || "daily"} | ~${words}w | Status: ${stTag} | Vocab: ${perf.vocabSolved}/${perf.vocabTotal} | Quiz: ${perf.quizRight}/${perf.quizTotal} | ErrorRate: ${perf.errorRate}% (${perf.totalErrors} err)${flStr}`;
+      const mast = window.LBStorage.getStoryMastery ? window.LBStorage.getStoryMastery(story.id) : null;
+      const starTags = [];
+      if (mast && mast.whiteStarAt) starTags.push("WHITE_STAR");
+      if (mast && mast.orangeStarAt) starTags.push("ORANGE_STAR");
+      if (mast && mast.diamondStarAt) starTags.push("DIAMOND_STAR");
+      const starStr = starTags.length ? ` | Stars: [${starTags.join("+")}]` : "";
+      const stTime = window.LBStorage.getStoryTimeBreakdown ? window.LBStorage.getStoryTimeBreakdown(story.id) : null;
+      const timeStr = (stTime && stTime.totalSec >= 10)
+        ? ` | Time: ${fmtMins(stTime.totalSec)} (Read:${fmtMins(stTime.readingSec)}/Listen:${fmtMins(stTime.listeningSec)}/Practice:${fmtMins(stTime.practiceSec)})`
+        : "";
+      return `  - ${story.id} | "${story.titleDe}" | Level: ${story.level} | Cat: ${story.category || "daily"} | ~${words}w | Status: ${stTag} | Vocab: ${perf.vocabSolved}/${perf.vocabTotal} | Quiz: ${perf.quizRight}/${perf.quizTotal} | ErrorRate: ${perf.errorRate}%${flStr}${starStr}${timeStr}`;
     });
     const omittedCount = perfs.length - pickedDiag.length;
     if (omittedCount > 0) {
@@ -136,7 +146,7 @@ window.LBAiSync = (function () {
 
     return [
       "================================================================",
-      "  LESEBRÜCKE V13.6 — DETAILED PEDAGOGICAL AI SYNC DOSSIER",
+      "  LESEBRÜCKE V14.1 PRO — MASTER PEDAGOGICAL AI SYNC DOSSIER",
       "================================================================",
       "",
       "[1. LEARNER METADATA & STUDY VELOCITY]",
@@ -148,6 +158,32 @@ window.LBAiSync = (function () {
       `- Library Progress: ${completed.length} Completed | ${inProgress.length} In-Progress | ${unopened.length} Unopened (Total: ${stories.length})`,
       `- Reading Volume Completed: ~${totalWordsRead} German words | Mean Error Rate: ${avgErr}%`,
       `- ${difficultyHint}`,
+      "",
+            ...(() => {
+        const totals = window.LBStorage.getMasteryAchievementTotals ? window.LBStorage.getMasteryAchievementTotals() : { white: 0, orange: 0, diamond: 0 };
+        const tb = window.LBStorage.getGlobalTimeBreakdown ? window.LBStorage.getGlobalTimeBreakdown() : { readingSec: 0, listeningSec: 0, practiceSec: 0, trackedTotal: 0 };
+        const tot = Math.max(1, tb.trackedTotal);
+        const rPct = tb.trackedTotal ? Math.round((tb.readingSec / tot) * 100) : 0;
+        const lPct = tb.trackedTotal ? Math.round((tb.listeningSec / tot) * 100) : 0;
+        const pPct = tb.trackedTotal ? Math.max(0, 100 - rPct - lPct) : 0;
+        const bt = state.btTelemetry || { sessions: 0, avgHintRatio: 0, hardWordHints: [] };
+        const writingSamples = Object.entries(writingsObj || {})
+          .filter(([, w]) => w && w.text && w.text.trim().length > 12)
+          .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0))
+          .slice(0, 2)
+          .map(([sid, w]) => `  - [${sid}] "${w.text.trim().replace(/\s+/g, " ").slice(0, 170)}"`);
+
+        const out = [
+          `- Time Distribution (Per-Story Tracked): Read ${fmtMins(tb.readingSec)} (${rPct}%) | Listen ${fmtMins(tb.listeningSec)} (${lPct}%) | Active Practice ${fmtMins(tb.practiceSec)} (${pPct}%)`,
+          `- Deep Flow Mastery Stars: White(Cloze+Gender)=${totals.white} | Orange(Preps+Primary)=${totals.orange} | Diamond(Dictation+BackTrans)=${totals.diamond}`,
+          `- Adaptive Back-Translation Telemetry: ${bt.sessions || 0} sessions | Final Hint Dependency: ${bt.avgHintRatio || 0}%${(bt.hardWordHints && bt.hardWordHints.length) ? ` | Words/Adverbs needing hints: ${bt.hardWordHints.slice(0, 14).join(", ")}` : ""}`
+        ];
+        if (writingSamples.length) {
+          out.push("- Recent Learner German Writing Samples (analyze actual syntax & style):");
+          out.push(...writingSamples);
+        }
+        return out;
+      })(),
       "",
       "[2. SHELF CATEGORY COVERAGE MATRIX]",
       `- ${catMatrix.join(" | ")}`,
@@ -181,7 +217,7 @@ window.LBAiSync = (function () {
       "4. Mark primary target words inline as `[[id|surface]]` (7-10 words depending on level) and provide 20-30 `secondaryVocab` entries (`{ word: conciseArabicMeaning }`).",
       "5. Provide exact 1-to-1 `paragraphTranslationsAr` AND `sentences` (array per paragraph of `{ de, ar, isComplex?, ruleTitle?, chunks?[{part,role}], explanationAr?, miniExercise?{promptDe,promptAr,options,correctIndex,feedbackAr} }`) where `sentences[p]` concatenates cleanly to the clean text of `paragraphs[p]`.",
       "6. Include focused `exercises`: `comprehension` (3), `grammar` (2 cloze + 2 tap-to-order), `transfer` (3-4 new-context sentences).",
-      "7. Output ONE single copy-pasteable JSON array `[storyA, storyB, ...]` ready for direct batch import via LeseBrücke V13.6 `＋` button."
+      "7. Output ONE single copy-pasteable JSON array `[storyA, storyB, ...]` ready for direct batch import via LeseBrücke V14.1 `＋` button."
     ].join("\n");
   }
 
@@ -211,14 +247,14 @@ window.LBAiSync = (function () {
 
     const nextNum = String(stories.length + 1).padStart(2, "0");
     return [
-      `=== LeseBrücke V13.6 COMPACT SYNC ===`,
+      `=== LeseBrücke V14.1 COMPACT SYNC ===`,
       `Stories: ${completed.length}/${stories.length} done | Categories: ${categories}`,
       `Weak Vocab (RECYCLE): ${weak.slice(0, 30).join(", ") || "None"}`,
       `Looked-Up Vocab: ${custom.slice(0, 20).join(" | ") || "None"}`,
       `Mastered (${mastered.length}): ${mastered.slice(0, 25).join(", ") || "None"}`,
       `Grammar: ${grammarLines.slice(0, 12).join(" | ") || "None"}`,
       `Built-in Anki SRS: ${(state.ankiStats && state.ankiStats.totalReviews) || 0} reviews | Hard Leech Words: ${((state.ankiStats && state.ankiStats.recentHardWords) || []).slice(0, 12).join(", ") || "None"}`,
-      `REQUEST: Write next story/stories from story-${nextNum} using LeseBrücke V13.6 JSON array schema (98% rule, secondaryVocab, paragraphTranslationsAr, sentences w/ syntax chunks & miniExercise, exercises).`
+      `REQUEST: Write next story/stories from story-${nextNum} using LeseBrücke V14.1 JSON array schema (98% rule, secondaryVocab, paragraphTranslationsAr, sentences w/ syntax chunks & miniExercise, exercises).`
     ].join("\n");
   }
 
@@ -303,15 +339,7 @@ window.LBAiSync = (function () {
 
     document.getElementById("exportBackupBtn").addEventListener("click", () => {
       const json = window.LBStorage.exportJSON();
-      const blob = new Blob([json], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement("a");
-      a.href = url;
-      a.download = `LeseBruecke-V13.6-Backup-${new Date().toISOString().slice(0, 10)}.json`;
-      document.body.appendChild(a);
-      a.click();
-      a.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 1000);
+      window.LBUtils.downloadBlob(json, `LeseBruecke-Backup-${new Date().toISOString().slice(0, 10)}.json`, "application/json;charset=utf-8");
       window.LBApp.showToast("تم تصدير النسخة الاحتياطية بنجاح 💾");
     });
 

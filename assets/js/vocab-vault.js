@@ -4,13 +4,7 @@ window.LBVault = (function () {
   let activeVaultTab = "studio"; // "studio" (DEFAULT!) | "index" | "phrases"
   const openStoryGroups = new Set();
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   function populateStoryFilter() {
     const sel = document.getElementById("vaultStoryFilter");

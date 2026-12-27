@@ -10,16 +10,12 @@ window.LBInsights = (function () {
   let sessionQuizzesCount = 0;
   const sessionStoriesMap = new Map(); // storyId -> { id, titleDe, titleAr }
   let unsavedDelta = 0;
+  let unsavedStoryDeltas = {}; // storyId -> { reading: 0, listening: 0, practice: 0 }
+  let lastPracticeAt = 0;
   let lastActivityAt = Date.now();
   let isCounting = false;
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   function getDailyGoalSec() {
     const mins = Number((window.LBStorage.getState().settings || {}).dailyGoalMin) || 15;
@@ -80,11 +76,49 @@ window.LBInsights = (function () {
     return (clean.trim().match(/\S+/g) || []).length;
   }
 
+  function markPracticeActivity() {
+    lastPracticeAt = Date.now();
+    lastActivityAt = Date.now();
+  }
+
+  function detectCurrentStoryActivity() {
+    const inReader = !!document.getElementById("view-reader")?.classList.contains("active");
+    if (!inReader) return null;
+    const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    if (!story || !story.id) return null;
+
+    const isListening = !!(window.LBAudioReader && window.LBAudioReader.isPlaying && window.LBAudioReader.isPlaying());
+    if (isListening) return { storyId: story.id, mode: "listening" };
+
+    const dictOpen = !!document.getElementById("dictationModal")?.classList.contains("open");
+    const btOpen = !!document.getElementById("backTransModal")?.classList.contains("open");
+    const clozeOn = !!(window.LBLabs && window.LBLabs.getActiveClozeMode && window.LBLabs.getActiveClozeMode() !== "off");
+    const writingFocused = document.activeElement && document.activeElement.id === "microWritingTextarea";
+    const recentPractice = (Date.now() - lastPracticeAt) < 45000;
+
+    if (dictOpen || btOpen || clozeOn || writingFocused || recentPractice) {
+      return { storyId: story.id, mode: "practice" };
+    }
+    return { storyId: story.id, mode: "reading" };
+  }
+
   function flushTime() {
-    if (unsavedDelta <= 0) return;
-    const delta = unsavedDelta;
-    unsavedDelta = 0;
-    window.LBStorage.addStudySeconds(getDateKey(), delta);
+    if (unsavedDelta > 0) {
+      const delta = unsavedDelta;
+      unsavedDelta = 0;
+      window.LBStorage.addStudySeconds(getDateKey(), delta);
+    }
+    const keys = Object.keys(unsavedStoryDeltas);
+    if (keys.length && window.LBStorage.addStoryActivitySeconds) {
+      keys.forEach((sid) => {
+        const b = unsavedStoryDeltas[sid];
+        if (!b) return;
+        if (b.reading > 0) window.LBStorage.addStoryActivitySeconds(sid, "reading", b.reading);
+        if (b.listening > 0) window.LBStorage.addStoryActivitySeconds(sid, "listening", b.listening);
+        if (b.practice > 0) window.LBStorage.addStoryActivitySeconds(sid, "practice", b.practice);
+      });
+      unsavedStoryDeltas = {};
+    }
   }
 
   function recordSessionWord() {
@@ -578,7 +612,18 @@ window.LBInsights = (function () {
               ${errLabel}
               ${(() => {
                 const fl = window.LBStorage.getStoryFluencyScore ? window.LBStorage.getStoryFluencyScore(story) : null;
-                return fl && fl.hasActivity ? `<span style="color:var(--info); font-weight:700;">سلاسة: <b class="ltr-isolate num-tab">${fl.pct}%</b></span>` : "";
+                const stTime = window.LBStorage.getStoryTimeBreakdown ? window.LBStorage.getStoryTimeBreakdown(story.id) : null;
+                const mast = window.LBStorage.getStoryMastery ? window.LBStorage.getStoryMastery(story.id) : null;
+                const stars = [];
+                if (mast && mast.whiteStarAt) stars.push("☆✓✓");
+                if (mast && mast.orangeStarAt) stars.push("🟠★");
+                if (mast && mast.diamondStarAt) stars.push("💎✓✓✓");
+                const starHtml = stars.length ? `<span class="story-stars-inline">${stars.join(" ")}</span>` : "";
+                const timeHtml = (stTime && stTime.totalSec >= 5)
+                  ? `<span title="قراءة / استماع / حل">⏱️ <b class="ltr-isolate num-tab">${window.LBUtils.formatDurationCompact(stTime.totalSec)}</b> (📖 ${window.LBUtils.formatDurationCompact(stTime.readingSec)} • 🎧 ${window.LBUtils.formatDurationCompact(stTime.listeningSec)} • ✍️ ${window.LBUtils.formatDurationCompact(stTime.practiceSec)})</span>`
+                  : "";
+                const flHtml = fl && fl.hasActivity ? `<span style="color:var(--info); font-weight:700;">سلاسة: <b class="ltr-isolate num-tab">${fl.pct}%</b></span>` : "";
+                return `${flHtml} ${starHtml} ${timeHtml}`;
               })()}
             </div>
           </div>
@@ -639,6 +684,53 @@ window.LBInsights = (function () {
           <button type="button" class="btn btn-secondary" id="insightsOpenPomoBtn">🍅 مؤقّت بومودورو</button>
         </div>
       </div>
+
+      <!-- V14.0 Deep Flow Stars Achievements & Activity Time Split -->
+      ${(() => {
+        const totals = window.LBStorage.getMasteryAchievementTotals ? window.LBStorage.getMasteryAchievementTotals() : { white: 0, orange: 0, diamond: 0 };
+        const tb = window.LBStorage.getGlobalTimeBreakdown ? window.LBStorage.getGlobalTimeBreakdown() : { readingSec: 0, listeningSec: 0, practiceSec: 0, trackedTotal: 0 };
+        const tot = Math.max(1, tb.trackedTotal);
+        const rPct = tb.trackedTotal ? Math.round((tb.readingSec / tot) * 100) : 0;
+        const lPct = tb.trackedTotal ? Math.round((tb.listeningSec / tot) * 100) : 0;
+        const pPct = tb.trackedTotal ? Math.max(0, 100 - rPct - lPct) : 0;
+        return `
+          <div class="v14-achievements-card">
+            <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:10px;">
+              <strong style="font-size:14.2px;">🏆 إنجازات التدفق العميق وتوزيع وقتك</strong>
+              <span style="font-size:11.6px; color:var(--text-secondary);">تُسجّل تلقائياً وتتزامن مع السحابة</span>
+            </div>
+            <div class="v14-stars-summary-grid">
+              <div class="v14-star-box is-white">
+                <span class="v14-star-ico">☆ ✓✓</span>
+                <strong class="ltr-isolate num-tab">${totals.white}</strong>
+                <small>نجمة بيضاء (Cloze + أجناس)</small>
+              </div>
+              <div class="v14-star-box is-orange">
+                <span class="v14-star-ico">🟠 ★</span>
+                <strong class="ltr-isolate num-tab">${totals.orange}</strong>
+                <small>نجمة برتقالية (حروف جر + أساسية)</small>
+              </div>
+              <div class="v14-star-box is-diamond">
+                <span class="v14-star-ico">💎 ✓✓✓</span>
+                <strong class="ltr-isolate num-tab">${totals.diamond}</strong>
+                <small>نجمة ماسية (إملاء + استرجاع)</small>
+              </div>
+            </div>
+            <div class="v14-time-split-box">
+              <div style="display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; font-size:12px; font-weight:700; margin-bottom:6px;">
+                <span>📖 قراءة: <b class="ltr-isolate num-tab">${formatDurationShort(tb.readingSec)}</b> (${rPct}%)</span>
+                <span>🎧 استماع: <b class="ltr-isolate num-tab">${formatDurationShort(tb.listeningSec)}</b> (${lPct}%)</span>
+                <span>✍️ حل وتدريب: <b class="ltr-isolate num-tab">${formatDurationShort(tb.practiceSec)}</b> (${pPct}%)</span>
+              </div>
+              <div class="v14-split-bar">
+                <span style="width:${rPct}%; background:var(--info);"></span>
+                <span style="width:${lPct}%; background:var(--accent);"></span>
+                <span style="width:${pPct}%; background:var(--success);"></span>
+              </div>
+            </div>
+          </div>
+        `;
+      })()}
 
       <!-- V7.0 3 Animated Apple-Style SVG Progress Rings -->
       <div class="rings-showcase">
@@ -801,6 +893,11 @@ window.LBInsights = (function () {
       isCounting = true;
       sessionSeconds += 1;
       unsavedDelta += 1;
+      const act = detectCurrentStoryActivity();
+      if (act) {
+        if (!unsavedStoryDeltas[act.storyId]) unsavedStoryDeltas[act.storyId] = { reading: 0, listening: 0, practice: 0 };
+        unsavedStoryDeltas[act.storyId][act.mode] += 1;
+      }
       if (unsavedDelta >= 10) flushTime();
       if (sessionSeconds > 0 && sessionSeconds % 60 === 0 && window.LBCloudSync && window.LBCloudSync.notifyTimerTick) {
         flushTime();
@@ -851,6 +948,7 @@ window.LBInsights = (function () {
 
   function syncFromStorage() {
     unsavedDelta = 0;
+    unsavedStoryDeltas = {};
     renderDashboard();
     updateLiveTimeElements();
     const fullMount = document.getElementById("fullInsightsContainer");
@@ -868,6 +966,7 @@ window.LBInsights = (function () {
     recordSessionWord,
     recordSessionQuiz,
     recordSessionStory,
+    markPracticeActivity,
     formatTimeAr,
     formatDurationShort,
     flushTime,

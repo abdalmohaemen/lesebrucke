@@ -4,22 +4,9 @@
    3) 2-Minute Micro-Drills (der/die/das Gender Sprint + Präpositionen Sprint w/ Reaction Time & Best Records)
    4) Structured Learning Tracks (A2 Foundation -> A2+/B1 Bridge -> B1+/B2 Mastery -> Free Reading) */
 window.LBFlow = (function () {
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
-  function shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
+  const shuffle = (arr) => window.LBUtils.shuffle(arr);
 
   /* =========================================================
      1. WORTBILDUNG & WORD-FAMILY MORPHOLOGICAL ENGINE

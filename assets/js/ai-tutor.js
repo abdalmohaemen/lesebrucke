@@ -59,13 +59,7 @@ window.LBAiTutor = (function () {
     return "Google Gemini";
   }
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
   function renderDiagBox(lines, showAlways = false) {
     const wrap = document.getElementById("aiTutorDiagWrap");
@@ -631,7 +625,8 @@ window.LBAiTutor = (function () {
   }
 
   /* =========================================================
-     2. INSTANT GRAMMAR EXPLAINER ("🤖 لماذا جاءت هكذا؟")
+     2. DEEP PEDAGOGICAL GRAMMAR EXPLAINER ("🤖 لماذا جاءت هكذا؟" — V14.0)
+     Explains sentence architecture in depth, cases, hard words, 2-3 practical examples + common mistake!
      ========================================================= */
   async function explainGermanGrammar(opts, onProgress = null) {
     const targetText = String((opts && opts.targetText) || "").trim();
@@ -639,33 +634,48 @@ window.LBAiTutor = (function () {
     const kind = (opts && opts.kind) || "sentence";
     if (!targetText) throw new Error("لا يوجد نص لشرحه.");
 
-    const cacheKey = `${kind}::${targetText}::${contextSentence}`;
+    const cacheKey = `v14::${kind}::${targetText}::${contextSentence}`;
     if (!opts.bypassCache && explainCache.has(cacheKey)) return explainCache.get(cacheKey);
 
     const sysPrompt =
-      "You are a German DaF teacher explaining in simple, clear Arabic for an A2+/B1 learner. " +
-      "Return STRICT valid JSON:\n" +
+      "You are a master German DaF teacher explaining in rich, crystal-clear Arabic for an Arabic-speaking A2+/B1 learner aiming for B2. " +
+      "Give a genuinely illuminating, thorough yet structured grammatical breakdown — NOT a superficial one-liner! " +
+      "Return STRICT valid JSON with this exact schema:\n" +
       "{\n" +
-      '  "ruleNameAr": string (short Arabic + German rule name),\n' +
-      '  "whyAr": string (2 concise Arabic sentences explaining WHY the case/verb position/ending is like this),\n' +
-      '  "breakdown": [ { "part": string, "roleAr": string } ],\n' +
-      '  "miniExampleDe": string (1 simple German example),\n' +
-      '  "miniExampleAr": string (Arabic translation)\n' +
-      "}";
+      '  "ruleNameAr": string (clear Arabic title + German grammar term, e.g. "جملة السبب وترتيب الفعل — Nebensatz + Verbklammer"),\n' +
+      '  "whyAr": string (3 to 5 clear Arabic sentences explaining: 1) exact sentence architecture & verb position 1/2/end, 2) WHY each case Nominativ/Akkusativ/Dativ/Genitiv or adjective ending appeared, 3) subtle nuance or connector logic),\n' +
+      '  "breakdown": [\n' +
+      '    { "part": string (German phrase/segment), "roleAr": string (exact grammatical function & Kasus/Tense in Arabic) }\n' +
+      "  ],\n" +
+      '  "hardWords": [\n' +
+      '    { "wordDe": string (difficult word, adverb, prefix verb, or idiom from the sentence), "meaningAr": string, "noteAr": string (gender/case/separable prefix or usage nuance) }\n' +
+      "  ],\n" +
+      '  "examples": [\n' +
+      '    { "de": string (fresh, natural A2+/B1 daily German sentence using the EXACT same grammar rule), "ar": string (natural Arabic translation), "focusAr": string (short 3-6 word pointer to the rule in this example) }\n' +
+      "  ],\n" +
+      '  "commonMistakeAr": string (1 classic mistake Arabic learners make with this exact rule + how to remember the right pattern)\n' +
+      "}\n" +
+      "Always provide 2 to 3 distinct items in `examples` and 2 to 4 key items in `hardWords`. Output ONLY valid JSON.";
 
     const userPrompt = kind === "word"
-      ? `Explain why "${targetText}" has this exact form/case in: "${contextSentence}"`
-      : `Explain the verb position and cases of this German sentence: "${contextSentence}"`;
+      ? `Deeply explain why the German word/expression "${targetText}" takes this exact form, case, ending, or position inside this sentence, plus its hard nuances and 3 parallel examples:\n"${contextSentence}"`
+      : `Deeply dissect the full grammar structure, verb positions, cases (Nominativ/Akkusativ/Dativ), difficult words/adverbs, and give 3 fresh parallel German examples for this sentence:\n"${contextSentence}"`;
 
-    const result = await callAiJson(sysPrompt, userPrompt, 0.2, onProgress, false);
+    const result = await callAiJson(sysPrompt, userPrompt, 0.25, onProgress, false);
     explainCache.set(cacheKey, result);
     return result;
   }
 
   function renderGrammarExplainHtml(res) {
     const parts = Array.isArray(res.breakdown) ? res.breakdown : [];
+    const hardWords = Array.isArray(res.hardWords) ? res.hardWords : [];
+    const examples = Array.isArray(res.examples) && res.examples.length
+      ? res.examples
+      : (res.miniExampleDe ? [{ de: res.miniExampleDe, ar: res.miniExampleAr || "", focusAr: "" }] : []);
+
     const chunksHtml = parts.length
-      ? `<div class="syntax-chunks" style="margin:8px 0;">
+      ? `<div style="font-size:11.6px; font-weight:800; color:var(--text-secondary); margin:9px 0 5px;">🧩 تفكيك التركيب خطوة بخطوة:</div>
+         <div class="syntax-chunks" style="margin:0 0 8px;">
           ${parts.map((c) => `
             <div class="syntax-chunk">
               <span class="part">${esc(c.part)}</span>
@@ -675,22 +685,88 @@ window.LBAiTutor = (function () {
         </div>`
       : "";
 
+    const hardWordsHtml = hardWords.length
+      ? `<div class="ai-hardwords-box">
+          <div style="font-size:11.6px; font-weight:800; color:var(--accent); margin-bottom:5px;">💎 الكلمات والتعبيرات الصعبة والمهمة:</div>
+          <div class="ai-hardwords-list">
+            ${hardWords.map((hw) => `
+              <div class="ai-hardword-item">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <strong class="ltr-isolate" style="font-family:var(--font-de); font-size:13.6px;">${esc(hw.wordDe)}</strong>
+                  <span style="font-size:12px; font-weight:800; color:var(--accent);">${esc(hw.meaningAr)}</span>
+                </div>
+                ${hw.noteAr ? `<div style="font-size:11.5px; color:var(--text-secondary); margin-top:2px;">${esc(hw.noteAr)}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </div>`
+      : "";
+
+    const examplesHtml = examples.length
+      ? `<div style="margin-top:9px;">
+          <div style="font-size:11.6px; font-weight:800; color:var(--success); margin-bottom:5px;">🌟 أمثلة تطبيقية على نفس القاعدة (${examples.length}):</div>
+          <div style="display:flex; flex-direction:column; gap:6px;">
+            ${examples.map((ex) => `
+              <div class="ai-mini-example" style="margin-top:0;">
+                <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
+                  <span class="ltr-isolate" style="font-family:var(--font-de); font-weight:700; font-size:13.4px;">${esc(ex.de)}</span>
+                  <button type="button" class="icon-btn" data-ai-speak="${esc(ex.de)}" title="نطق المثال" style="width:26px;height:26px;font-size:12px;flex-shrink:0;">🔊</button>
+                </div>
+                ${ex.ar ? `<div style="font-size:12px; color:var(--text-secondary); margin-top:2px;">${esc(ex.ar)}</div>` : ""}
+                ${ex.focusAr ? `<div style="font-size:11px; color:var(--info); font-weight:700; margin-top:2px;">↳ ${esc(ex.focusAr)}</div>` : ""}
+              </div>
+            `).join("")}
+          </div>
+        </div>`
+      : "";
+
+    const mistakeHtml = res.commonMistakeAr
+      ? `<div class="ai-tutor-tip" style="margin-top:9px;">⚠️ <strong>انتبه من خطأ شائع:</strong> ${esc(res.commonMistakeAr)}</div>`
+      : "";
+
     return `
       <div class="ai-explain-result">
-        <div class="ai-explain-title">🤖 ${esc(res.ruleNameAr || "تحليل القاعدة النحوية")}</div>
+        <div class="ai-explain-title">🤖 ${esc(res.ruleNameAr || "التحليل النحوي المفصّل")}</div>
         <p class="ai-explain-why">${esc(res.whyAr)}</p>
         ${chunksHtml}
-        ${res.miniExampleDe ? `
-          <div class="ai-mini-example">
-            <div style="display:flex; justify-content:space-between; align-items:center; gap:6px;">
-              <span class="ltr-isolate" style="font-family:var(--font-de); font-weight:700; font-size:13.5px;">${esc(res.miniExampleDe)}</span>
-              <button type="button" class="icon-btn" data-ai-speak="${esc(res.miniExampleDe)}" title="نطق المثال" style="width:26px;height:26px;font-size:12px;">🔊</button>
-            </div>
-            ${res.miniExampleAr ? `<div style="font-size:12px; color:var(--text-secondary); margin-top:3px;">${esc(res.miniExampleAr)}</div>` : ""}
-          </div>
-        ` : ""}
+        ${hardWordsHtml}
+        ${examplesHtml}
+        ${mistakeHtml}
       </div>
     `;
+  }
+
+  /* =========================================================
+     2B. GENIUS AI MNEMONIC GENERATOR (Cognitive Memory Encoding — V14.0)
+     ========================================================= */
+  async function generateGeniusMnemonic(opts) {
+    const wordDe = String((opts && opts.wordDe) || "").trim();
+    const meaningAr = String((opts && opts.meaningAr) || "").trim();
+    const lemma = String((opts && opts.lemma) || "").trim();
+    const grammarNote = String((opts && opts.grammarNote) || "").trim();
+    const sentenceDe = String((opts && opts.sentenceDe) || "").trim();
+    if (!wordDe) throw new Error("لا توجد كلمة لتوليد جسر تذكّر لها.");
+
+    const sysPrompt =
+      "You are a world-champion cognitive memory coach & German linguist specializing in Arabic/Egyptian-Arabic learners. " +
+      "Create ONE GENIUS, unforgettable mnemonic hook that permanently glues the German word's SOUND, MEANING, and (if it's a noun) GENDER into long-term memory!\n" +
+      "Techniques to combine smartly (pick the strongest angle, never be generic or boring):\n" +
+      "1) Clever phonetic sound-alike bridge to Arabic or Egyptian Arabic (تشابه صوتي ذكي ومضحك/غريب).\n" +
+      "2) Vivid, exaggerated, concrete 1-sentence visual movie scene (مشهد بصري حي وغريب يلتصق بالذهن).\n" +
+      "3) Etymological/Wortbildung German root breakdown if compound/prefixed (e.g. ver-zichten, auf-fallen, vor-stellen).\n" +
+      "4) If it's a noun (der/die/das), weave a gender visual cue (der=أسد/عملاق أزرق، die=ملكة/وردة حمراء، das=روبوت/صندوق أخضر).\n" +
+      "Return STRICT valid JSON:\n" +
+      "{\n" +
+      '  "compactMnemonicAr": string (the complete genius mnemonic in 1-2 punchy, memorable Arabic sentences, max 190 chars, ready to save directly in Anki!),\n' +
+      '  "techniqueAr": string (short label: e.g. "جسر صوتي + مشهد بصري" or "تفكيك جذري + صورة"),\n' +
+      '  "genderCueAr": string (optional short gender memory hook if noun, else "")\n' +
+      "}\n" +
+      "Output ONLY valid JSON.";
+
+    const userPrompt =
+      `German word: "${wordDe}"\nLemma/Info: "${lemma || wordDe}"\nArabic meaning: "${meaningAr}"\nGrammar note: "${grammarNote}"\nContext sentence: "${sentenceDe}"`;
+
+    return await callAiJson(sysPrompt, userPrompt, 0.72);
   }
 
   function wireSpeakButtons(container) {
@@ -822,8 +898,7 @@ window.LBAiTutor = (function () {
 
     const modal = document.getElementById("aiTutorModal");
     if (modal) {
-      document.getElementById("closeAiTutorModalBtn").addEventListener("click", () => closeTutorConfigModal(false));
-      modal.addEventListener("click", (e) => { if (e.target === modal) closeTutorConfigModal(false); });
+      window.LBUtils.wireModal("aiTutorModal", { closeBtnId: "closeAiTutorModalBtn", onClose: closeTutorConfigModal });
 
       const visBtn = document.getElementById("aiTutorToggleVisBtn");
       const keyInp = document.getElementById("aiTutorKeyInput");
@@ -941,6 +1016,7 @@ window.LBAiTutor = (function () {
     renderWritingCorrectionHtml,
     explainGermanGrammar,
     renderGrammarExplainHtml,
+    generateGeniusMnemonic,
     wireInlineExplainTrigger,
     wireSpeakButtons,
     updateAiTutorStatusUI

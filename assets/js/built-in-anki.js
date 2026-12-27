@@ -16,22 +16,9 @@ window.LBAnkiStudio = (function () {
   let recognition = null;
   let isListening = false;
 
-  function esc(str) {
-    return String(str || "")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
-  }
+  const esc = (str) => window.LBUtils.esc(str);
 
-  function shuffle(arr) {
-    const a = arr.slice();
-    for (let i = a.length - 1; i > 0; i--) {
-      const j = Math.floor(Math.random() * (i + 1));
-      [a[i], a[j]] = [a[j], a[i]];
-    }
-    return a;
-  }
+  const shuffle = (arr) => window.LBUtils.shuffle(arr);
 
   /* =========================================================
      SMART TYPO-TOLERANT FUZZY MATCHING ENGINE (DE & AR)
@@ -99,37 +86,13 @@ window.LBAnkiStudio = (function () {
   }
 
   function buildWordDiffHtml(userRaw, targetRaw, isGerman) {
-    const expWords = String(targetRaw || "").trim().split(/\s+/).filter(Boolean);
-    const usrWords = String(userRaw || "").trim().split(/\s+/).filter(Boolean);
     const normFn = isGerman ? normalizeGerman : normalizeArabic;
-    const m = expWords.length, n = usrWords.length;
-    const expN = expWords.map(normFn);
-    const usrN = usrWords.map(normFn);
-
-    const isClose = (a, b) => !!(a && b && (a === b || similarityRatio(a, b) >= 0.75));
-    const dp = Array.from({ length: m + 1 }, () => new Uint16Array(n + 1));
-    for (let i = m - 1; i >= 0; i--) {
-      for (let j = n - 1; j >= 0; j--) {
-        dp[i][j] = isClose(expN[i], usrN[j]) ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
-      }
-    }
-
-    let i = 0, j = 0;
-    const parts = [];
-    while (i < m || j < n) {
-      if (i < m && j < n && isClose(expN[i], usrN[j])) {
-        if (expN[i] === usrN[j]) parts.push(`<span class="diff-ok">${esc(expWords[i])}</span>`);
-        else parts.push(`<span class="diff-exp" title="قريبة جداً من: ${esc(expWords[i])}">${esc(expWords[i])}</span>`);
-        i++; j++;
-      } else if (i < m && (j === n || dp[i + 1][j] >= dp[i][j + 1])) {
-        parts.push(`<span class="diff-exp">${esc(expWords[i])}</span>`);
-        i++;
-      } else {
-        parts.push(`<span class="diff-err">${esc(usrWords[j])}</span>`);
-        j++;
-      }
-    }
-    return parts.join(" ");
+    return window.LBUtils.lcsWordDiff(userRaw, targetRaw, {
+      normFn,
+      fuzzySimFn: similarityRatio,
+      fuzzyThreshold: 0.75,
+      checkCase: false
+    }).html;
   }
 
   /**
@@ -347,7 +310,7 @@ window.LBAnkiStudio = (function () {
      VOICE SPEECH-TO-TEXT (Web SpeechRecognition API)
      ========================================================= */
   function tokenizeGermanForTapAudio(text) {
-    const wordRe = /[A-Za-zÄÖÜäöüß]+(?:-[A-Za-zÄÖÜäöüß]+)*/g;
+    const wordRe = window.LBUtils.makeGermanWordRegex();
     let out = "";
     let last = 0;
     let m;
@@ -937,7 +900,7 @@ window.LBAnkiStudio = (function () {
           ${window.LBFlow ? window.LBFlow.renderWortbildungCardHtml(card.wordDe) : ""}
 
           <div class="mnemonic-box" style="margin-top:10px;">
-            <div class="mnemonic-label"><span>💡 جسر التذكّر الشخصي</span><span style="font-size:10.5px; color:var(--text-muted);">اختياري</span></div>
+            <div class="mnemonic-label"><span>💡 جسر التذكّر الشخصي</span><button type="button" class="btn btn-info btn-sm" id="ankiAiMnemonicBtn" style="padding:2px 9px; font-size:11px; border-radius:999px;">✨ ربط عبقري بالـ AI</button></div>
             <div class="mnemonic-row">
               <input type="text" class="input-control" id="ankiCardMnemInput" placeholder="أضف ربطاً ذهنياً أو صوتياً لتثبيت البطاقة..." value="${esc(mnem)}" />
               <button type="button" class="btn btn-secondary btn-sm" id="ankiCardMnemSaveBtn" style="padding:5px 10px;">حفظ</button>
@@ -1176,6 +1139,43 @@ window.LBAnkiStudio = (function () {
       const backSentTap = mount.querySelector("#ankiBackSentTapDe");
       if (backSentTap) backSentTap.addEventListener("click", () => speakGermanSentenceInCard(backSentTap, card.sentenceDe));
 
+      const ankiAiMnemBtn = mount.querySelector("#ankiAiMnemonicBtn");
+      if (ankiAiMnemBtn) {
+        ankiAiMnemBtn.addEventListener("click", async () => {
+          if (!window.LBAiTutor || !window.LBAiTutor.generateGeniusMnemonic) return;
+          if (!window.LBAiTutor.isConfigured()) {
+            window.LBAiTutor.openTutorConfigModal();
+            window.LBApp.showToast("أضف مفتاح المعلم الذكي أولاً لتوليد روابط عبقرية ✨");
+            return;
+          }
+          ankiAiMnemBtn.disabled = true;
+          const orig = ankiAiMnemBtn.textContent;
+          ankiAiMnemBtn.textContent = "⏳ يبتكر...";
+          try {
+            const res = await window.LBAiTutor.generateGeniusMnemonic({
+              wordDe: card.wordDe,
+              lemma: card.lemma || card.wordDe,
+              meaningAr: card.meaningAr,
+              grammarNote: card.grammarNote || "",
+              sentenceDe: card.sentenceDe || ""
+            });
+            const text = String((res && res.compactMnemonicAr) || "").trim();
+            if (text) {
+              const full = (res.genderCueAr && !text.includes(res.genderCueAr)) ? `${text} (${res.genderCueAr})` : text;
+              const inpEl = mount.querySelector("#ankiCardMnemInput");
+              if (inpEl) inpEl.value = full;
+              window.LBStorage.saveMnemonic(card.uid, full);
+              if (window.LBSfx) window.LBSfx.playCorrect();
+              window.LBApp.showToast("🧠 تم ابتكار وحفظ ربط عبقري للبطاقة ✓");
+            }
+          } catch (err) {
+            window.LBApp.showToast("⚠️ " + (err && err.message ? err.message : "تعذّر التوليد"));
+          } finally {
+            ankiAiMnemBtn.disabled = false;
+            ankiAiMnemBtn.textContent = orig;
+          }
+        });
+      }
       const mnemInp = mount.querySelector("#ankiCardMnemInput");
       const mnemBtn = mount.querySelector("#ankiCardMnemSaveBtn");
       if (mnemInp && mnemBtn) {
