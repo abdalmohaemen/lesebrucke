@@ -1,0 +1,1265 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="LeseBrücke" />
+  <link rel="manifest" href="manifest.webmanifest" />
+  <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
+  <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png" />
+  <title>LeseBrücke V12.0 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
+  <link rel="stylesheet" href="assets/css/theme.css" />
+  <link rel="stylesheet" href="assets/css/reader.css" />
+  <link rel="stylesheet" href="assets/css/components.css" />
+  <link rel="stylesheet" href="assets/css/pdf.css" />
+</head>
+<body>
+  <!-- TOP READING SCROLL PROGRESS BAR (V6.1) -->
+  <div class="reading-progress-bar" id="readingProgressBar"><div class="reading-progress-fill" id="readingProgressFill"></div></div>
+  <!-- FLOATING GUIDED AUTOPILOT SESSION BAR (V9.5) -->
+  <div class="autopilot-bar" id="autopilotBar" role="region" aria-label="شريط الجلسة الموجّهة"></div>
+  <!-- PWA AUTO-UPDATE BANNER (V12.0) -->
+  <div class="pwa-update-banner" id="pwaUpdateBanner" role="status" aria-live="polite">
+    <div class="pwa-update-text" id="pwaUpdateBannerText">✨ تم تحميل إصدار أحدث من المنصة — جاهز للتفعيل!</div>
+    <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+      <button type="button" class="btn btn-success btn-sm" id="pwaApplyUpdateBtn">تحديث الآن ↻</button>
+      <button type="button" class="icon-btn" id="pwaDismissUpdateBtn" style="width:30px;height:30px;font-size:12px;" title="لاحقاً">✕</button>
+    </div>
+  </div>
+
+  <!-- INDEPENDENT-SCROLL SIDE SHELF DRAWER -->
+  <div class="shelf-backdrop" id="shelfBackdrop"></div>
+  <aside class="shelf-drawer" id="shelfDrawer" aria-label="رفّ تصنيفات المكتبة">
+    <div class="shelf-header">
+      <div>
+        <h2>🗂️ رفّ النصوص والتصنيفات</h2>
+        <span>وصول سريع لكل التصنيفات دون تشويش الصفحة</span>
+      </div>
+      <button class="icon-btn" id="closeShelfBtn" title="إغلاق الرفّ">✕</button>
+    </div>
+    <div class="shelf-search-wrap">
+      <input type="search" class="input-control" id="shelfSearchInput" placeholder="ابحث عن نص أو قصة..." style="width:100%;" />
+    </div>
+    <div class="shelf-scroll-body" id="shelfScrollBody"></div>
+  </aside>
+
+  <!-- RIGHT-EDGE MINIMAL SIDE DOT -->
+  <div class="side-dot-shell" id="sideDotShell">
+    <div class="side-dot-menu" id="sideDotMenu" role="menu">
+      <button class="dot-menu-btn accent" id="dotCopyDeBtn"><span>📋 نسخ النص الألماني فقط</span></button>
+      <button class="dot-menu-btn" id="dotCopyFullBtn"><span>📄 نسخ القصة كاملة</span></button>
+      <button class="dot-menu-btn" id="dotAudioReaderBtn"><span>🎧 القراءة التفاعلية (صوت)</span></button>
+      <button class="dot-menu-btn" id="dotSimpleModeBtn"><span>🍃 الوضع البسيط</span><span id="dotSimpleState">مُغلق</span></button>
+      <button class="dot-menu-btn" id="dotToggleSecondaryBtn"><span>💠 الكلمات الثانوية</span><span id="dotSecState">مُفعّل</span></button>
+      <button class="dot-menu-btn" id="dotToggleSentenceModeBtn"><span>🔍 وضع ترجمة وتحليل الجمل</span><span id="dotSentState">مُغلق</span></button>
+      <button class="dot-menu-btn" id="dotToggleAllTransBtn"><span>🌐 إظهار/إخفاء ترجمة الفقرات</span></button>
+      <div class="dot-menu-row">
+        <button class="dot-menu-btn compact ltr-isolate" id="dotFontDecBtn">A-</button>
+        <button class="dot-menu-btn compact ltr-isolate" id="dotFontIncBtn">A+</button>
+        <button class="dot-menu-btn compact ltr-isolate" id="dotFontStyleBtn">Aa</button>
+      </div>
+      <button class="dot-menu-btn" id="dotBackTransBtn"><span>🔄 الاسترجاع العكسي</span></button>
+      <button class="dot-menu-btn" id="dotPomodoroBtn"><span>🍅 مؤقّت بومودورو</span></button>
+      <button class="dot-menu-btn" id="dotSaveSessionBtn"><span>💾 حفظ الجلسة الآن</span></button>
+      <button class="dot-menu-btn" id="dotOpenShelfBtn"><span>🗂️ فتح رفّ التصنيفات</span></button>
+      <button class="dot-menu-btn" id="dotSettingsBtn"><span>⚙️ تخصيص الضغط الطويل</span></button>
+      <button class="dot-menu-btn" id="dotFocusToggleBtn"><span>⛶ تبديل وضع التركيز</span></button>
+    </div>
+    <button class="side-dot-trigger" id="sideDotTrigger" aria-label="أدوات القراءة السريعة" title="أدوات القراءة السريعة">
+      <span class="side-dot-core"></span>
+    </button>
+  </div>
+
+  <header class="app-header">
+    <div class="header-inner">
+      <div class="brand-cluster">
+        <button class="shelf-open-btn" id="openShelfBtn" title="رفّ التصنيفات والنصوص" aria-label="رفّ التصنيفات">
+          <svg class="ui-ico" viewBox="0 0 24 24"><line x1="4" y1="7" x2="20" y2="7"/><line x1="4" y1="12" x2="16" y2="12"/><line x1="4" y1="17" x2="20" y2="17"/></svg>
+        </button>
+        <div class="brand">
+          <div class="brand-mark">LB</div>
+          <div class="brand-text">
+            <h1>LeseBrücke</h1>
+            <span class="brand-ver ltr-isolate">V12</span>
+          </div>
+        </div>
+      </div>
+
+      <nav class="desktop-nav-tabs" role="tablist" aria-label="التنقل الرئيسي">
+        <button class="nav-tab active" data-view="library">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+          <span>القصص</span>
+        </button>
+        <button class="nav-tab" data-view="vault">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 2.5 1.3 4.7 3.3 6 .4.3.7.8.7 1.3V18h6v-1.7c0-.5.3-1 .7-1.3A7 7 0 0 0 12 2z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>
+          <span>الكلمات</span>
+          <span class="nav-badge" id="navVocabCount">0</span>
+        </button>
+        <button class="nav-tab" data-view="anki">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg>
+          <span>Anki</span>
+        </button>
+        <button class="nav-tab" data-view="pdf">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+          <span>PDF</span>
+        </button>
+        <button class="nav-tab" data-view="sync">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+          <span>AI &amp; تصدير</span>
+        </button>
+      </nav>
+
+      <div class="header-actions">
+        <button type="button" class="pomo-header-pill" id="headerPomoPill" title="مؤقّت بومودورو القراءة العميقة">
+          <span>🍅</span>
+          <span class="ltr-isolate" id="headerPomoText">25:00</span>
+        </button>
+        <button class="icon-btn accent-icon" id="openImportStoryBtn" title="استيراد قصة أو عدة قصص دفعة واحدة" aria-label="إضافة قصص">
+          <svg class="ui-ico" viewBox="0 0 24 24"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+        </button>
+        <button class="icon-btn" id="headerFullscreenBtn" title="وضع ملء الشاشة الحقيقي" aria-label="ملء الشاشة">
+          <svg class="ui-ico" viewBox="0 0 24 24"><path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"/></svg>
+        </button>
+        <button class="icon-btn cloud-btn" id="headerCloudSyncBtn" title="المزامنة السحابية عبر GitHub Gist" aria-label="المزامنة السحابية">
+          <svg class="ui-ico" viewBox="0 0 24 24"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>
+          <span class="cloud-dot"></span>
+        </button>
+        <button class="icon-btn" id="openSettingsBtn" title="إعدادات القراءة والتفاعل" aria-label="الإعدادات">
+          <svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+        </button>
+        <button class="icon-btn" id="themeToggleBtn" title="تبديل الوضع الليلي / النهاري" aria-label="المظهر">
+          <svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="main-container">
+    <!-- VIEW 1: LIBRARY -->
+    <section class="view-section active" id="view-library">
+      <div class="insights-dashboard" id="insightsDashboard"></div>
+
+      <div id="dailyQuestsSlot"></div>
+      <div id="decayRadarSlot"></div>
+      <div id="homeFlowSlot"></div>
+
+      <div class="home-smart-row" id="homeSmartRow"></div>
+
+      <div id="randomSuggestionSlot"></div>
+
+      <div class="library-cat-bar" id="libraryCatBar" style="display:none;">
+        <span id="libraryCatLabel" style="font-size:13.5px; font-weight:700;"></span>
+        <button class="btn btn-secondary btn-sm" id="clearCatFilterBtn">عرض كل النصوص</button>
+      </div>
+
+      <div class="library-filter-strip">
+        <input type="search" class="input-control" id="libSearchInput" placeholder="ابحث في القصص..." />
+        <select class="select-control" id="libLevelFilter"><option value="all">كل المستويات</option></select>
+        <select class="select-control" id="libStatusFilter">
+          <option value="unread" selected>غير المقروءة والجارية</option>
+          <option value="in_progress">قيد القراءة فقط</option>
+          <option value="unopened">لم تُفتح بعد فقط</option>
+          <option value="all">كل الدروس</option>
+          <option value="done">المنتهية فقط ✓</option>
+        </select>
+      </div>
+
+      <div class="stories-grid" id="storiesGrid"></div>
+    </section>
+
+    <!-- VIEW 2: READER -->
+    <section class="view-section" id="view-reader">
+      <div class="reader-back-row">
+        <button class="btn btn-secondary btn-sm" id="backToLibraryBtn">→ العودة لمكتبة القصص</button>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-secondary btn-sm" id="quickExportStoryPdfBtn" title="تصدير هذه القصة إلى PDF">📄 تصدير PDF</button>
+          <button class="btn btn-secondary btn-sm" id="customCoverBtn" title="تغيير صورة الغلاف محلياً">🖼️ صورة مخصصة</button>
+          <input type="file" id="customCoverInput" accept="image/*" hidden />
+          <button class="btn btn-secondary btn-sm" id="markStoryDoneBtn">✓ تحديد كمكتملة</button>
+        </div>
+      </div>
+
+      <div class="reader-banner reader-hero-meta" id="readerBanner"></div>
+
+      <div class="reader-toolbar">
+        <div class="toolbar-row">
+          <div class="copy-group">
+            <button class="copy-pill-btn" id="copyGermanOnlyBtn" title="ينسخ النص الألماني الصافي فقط بدون عناوين أو ترجمة">
+              <span>📋</span>
+              <span>نسخ الألماني</span>
+            </button>
+            <button class="copy-pill-btn secondary" id="copyFullStoryBtn" title="ينسخ العنوان والقصة كاملة مهما بلغ طولها">
+              <span>📄</span>
+              <span>نسخ القصة</span>
+            </button>
+          </div>
+
+          <div class="copy-group">
+            <button class="ctrl-chip" id="toggleAudioReaderBtn" title="تشغيل القراءة الصوتية التفاعلية كلمة بكلمة بالألمانية">
+              <span>🎧</span>
+              <span>استمع</span>
+            </button>
+            <button class="ctrl-chip" id="toggleSimpleModeBtn" title="الوضع البسيط: النص الألماني الصافي والاستماع فقط">
+              <span>🍃</span>
+              <span>بسيط</span>
+            </button>
+            <button class="ctrl-chip" id="focusModeBtn" title="وضع ملء الشاشة الحقيقي">⛶</button>
+          </div>
+        </div>
+
+        <div class="toolbar-rail">
+          <button class="ctrl-chip" id="toggleClozeBtn" title="وضع الإخفاء الذكي داخل النص (الأدوات / حروف الجر / الأساسية)">🎯 إخفاء Cloze</button>
+          <button class="ctrl-chip" id="toggleGenderLensBtn" title="تلوين الأسماء حسب جنسها (der أزرق • die وردي • das أخضر)">🎨 الأجناس</button>
+          <button class="ctrl-chip" id="openBackTransBtn" title="الترجمة العكسية والاسترجاع الأعمى (عربي ← ألماني)">🔄 استرجاع عكسي</button>
+          <button class="ctrl-chip" id="openDictationBtn" title="مختبر الإملاء والاستماع الأعمى">✍️ إملاء</button>
+          <button class="ctrl-chip" id="toggleSecondaryBtn" title="إظهار أو إخفاء الكلمات الثانوية">💠 الثانوية</button>
+          <button class="ctrl-chip" id="toggleSentenceModeBtn" title="الضغط على أي جملة لترجمتها وشرح تركيبها">🔍 الجمل</button>
+          <button class="ctrl-chip" id="toggleAllParaTransBtn" title="إظهار أو إخفاء ترجمة كل الفقرات">🌐 الفقرات</button>
+          <button class="ctrl-chip" id="toolbarMp3Btn" title="تصدير أو إرفاق ملف MP3">🎵 MP3</button>
+          <button class="ctrl-chip ltr-isolate" id="fontDecBtn" title="تصغير الخط">A-</button>
+          <button class="ctrl-chip ltr-isolate" id="fontIncBtn" title="تكبير الخط">A+</button>
+          <button class="ctrl-chip ltr-isolate" id="fontStyleBtn" title="تبديل نوع الخط">Aa</button>
+        </div>
+      </div>
+
+      <div class="simple-mode-bar" id="simpleModeBar">
+        <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+          <button class="btn btn-primary btn-sm" id="simpleListenBtn">🎧 استمع للنص (ألماني)</button>
+          <button class="ctrl-chip ltr-isolate" id="simpleFontDecBtn" title="تصغير الخط">A-</button>
+          <button class="ctrl-chip ltr-isolate" id="simpleFontIncBtn" title="تكبير الخط">A+</button>
+          <button class="ctrl-chip" id="simpleFullscreenBtn" title="ملء الشاشة الحقيقي">⛶ ملء الشاشة</button>
+        </div>
+        <button class="btn btn-secondary btn-sm" id="exitSimpleModeBtn">✕ إنهاء الوضع البسيط</button>
+      </div>
+
+      <article class="reader-paper" id="readerPaper">
+        <div class="reader-hint-bar">
+          <span id="readerDynamicTip">🔴 الأساسية: اختبار • 💠 الثانوية: ترجمة سريعة • 🔍 الجمل: تحليل</span>
+          <span id="readerWordProgress" style="font-weight:700; color:var(--accent);"></span>
+        </div>
+
+        <div class="gender-legend-bar" id="genderLegendBar">
+          <span>عدسة الأجناس:</span>
+          <span class="gen-chip m ltr-isolate">der (مذكر)</span>
+          <span class="gen-chip f ltr-isolate">die (مؤنث)</span>
+          <span class="gen-chip n ltr-isolate">das (محايد)</span>
+        </div>
+
+        <div class="cloze-bar" id="clozeTrainerBar">
+          <div class="cloze-mode-pills">
+            <button type="button" class="cloze-pill-btn active" data-cloze-mode="articles">الأدوات (Kasus)</button>
+            <button type="button" class="cloze-pill-btn" data-cloze-mode="prepositions">حروف الجر</button>
+            <button type="button" class="cloze-pill-btn" data-cloze-mode="primary">الأساسية</button>
+          </div>
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span id="clozeScoreText" class="ltr-isolate num-tab"></span>
+            <button type="button" class="btn btn-secondary btn-sm" id="exitClozeBtn" style="padding:3px 9px; font-size:11.5px;">إغلاق</button>
+          </div>
+        </div>
+
+        <div class="sentence-mode-banner">
+          <span>🔍 وضع الجمل مُفعّل: اضغط على أي جملة لترجمتها — الجمل الموسومة بـ (✦) تحتوي شرحاً مفصّلاً للتركيب وتمريناً سريعاً</span>
+          <button class="btn btn-secondary btn-sm" id="exitSentenceModeBtn" style="padding:4px 10px; font-size:11.8px;">إغلاق</button>
+        </div>
+
+        <div class="german-text" id="readerTextContainer" lang="de"></div>
+      </article>
+
+      <section class="story-exercises-shell" id="storyExercisesShell"></section>
+      <section class="writing-lab-shell" id="writingLabShell"></section>
+    </section>
+
+    <!-- VIEW 3: BUILT-IN ANKI STUDIO + ORGANIZED INDEX + PHRASEBOOK (V10.0) -->
+    <section class="view-section" id="view-vault">
+      <div class="panel">
+        <div class="panel-header vault-chrome-head" style="margin-bottom:12px;">
+          <h2>🧠 استوديو المراجعة والكلمات</h2>
+          <div style="display:flex; gap:7px; flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" id="toggleBlindReviewBtn">👁️ إخفاء الترجمات</button>
+            <button class="btn btn-secondary btn-sm" id="goToAnkiFromVaultBtn">📤 تصدير خارجي</button>
+          </div>
+        </div>
+
+        <div class="vault-sub-tabs">
+          <button type="button" class="sub-tab active" data-vault-tab="studio">🃏 Anki <span class="nav-badge" id="vaultDueBadge" style="display:none;">0</span></button>
+          <button type="button" class="sub-tab" data-vault-tab="index">📋 الفهرس</button>
+          <button type="button" class="sub-tab" data-vault-tab="phrases">⭐ القوالب <span class="nav-badge" id="vaultPhraseBadge">0</span></button>
+        </div>
+
+        <!-- TAB 1: BUILT-IN ACTIVE RECALL ANKI STUDIO (DEFAULT!) -->
+        <div id="vaultStudioPane">
+          <div id="builtInAnkiContainer"></div>
+        </div>
+
+        <!-- TAB 2: ORGANIZED ACCORDION VOCAB INDEX -->
+        <div id="vaultVocabPane" style="display:none;">
+          <div class="filter-bar">
+            <input type="search" class="input-control" id="vaultSearchInput" placeholder="ابحث بالألماني أو العربي..." style="flex:1; min-width:170px;" />
+            <select class="select-control" id="vaultStoryFilter"><option value="all">كل القصص</option></select>
+            <select class="select-control" id="vaultStatusFilter">
+              <option value="all">كل الحالات</option>
+              <option value="new">جديدة</option>
+              <option value="review">تحتاج مراجعة</option>
+              <option value="mastered">متقنة</option>
+            </select>
+            <select class="select-control" id="vaultScopeFilter">
+              <option value="unlocked">المكتشفة + اليدوية</option>
+              <option value="custom">اليدوية فقط</option>
+              <option value="all">كل كلمات المنصة</option>
+            </select>
+          </div>
+          <div id="vocabGrid"></div>
+        </div>
+
+        <!-- TAB 3: PHRASEBOOK (REDEMITTEL) -->
+        <div id="vaultPhrasesPane" style="display:none;">
+          <div class="filter-bar" style="background:var(--bg-elevated); padding:12px; border-radius:14px; border:1px solid var(--border-subtle);">
+            <input type="text" class="input-control ltr-isolate" id="manualPhraseDeInput" placeholder="أضف قالباً ألمانياً (مثلاً: Zum Glück gibt es...)" style="flex:1; min-width:180px;" />
+            <input type="text" class="input-control" id="manualPhraseArInput" placeholder="معناه بالعربية..." style="flex:1; min-width:150px;" />
+            <button type="button" class="btn btn-primary btn-sm" id="addManualPhraseBtn">⭐ حفظ القالب</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="reviewPhrasesInAnkiBtn">🃏 راجعها في Anki المدمج</button>
+          </div>
+          <div class="vocab-grid" id="phrasesGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: ANKI EXPORTER -->
+    <section class="view-section" id="view-anki">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>📤 مُصدِّر Anki الخارجي (.txt لـ AnkiDroid)</h2>
+          <div style="display:flex; gap:7px; flex-wrap:wrap;">
+            <button class="btn btn-primary btn-sm" id="openBuiltInAnkiFromExportBtn">🃏 افتح Anki المدمج</button>
+            <button class="btn btn-secondary btn-sm" id="resetAnkiFlagsBtn">↺ تصفير علامات التصدير</button>
+          </div>
+        </div>
+
+        <div class="info-callout">
+          <strong>بطاقات احترافية لـ AnkiDroid:</strong> خط كبير وواضح مع تلوين الكلمة الأساسية في العنوان وداخل الجملة الألمانية، بدون أي رموز تكسر الفاصل <code>:</code> أو <code>;</code>، مع خوارزمية الخلط المتباعد الذكي.
+        </div>
+
+        <div class="anki-stories-box">
+          <div class="anki-stories-head">
+            <label class="field-label" style="margin:0;">📚 القصص المشمولة في التصدير: <strong id="ankiStoriesSummary" style="color:var(--accent);">الكل</strong></label>
+            <div class="anki-quick-btns">
+              <button type="button" class="btn btn-secondary btn-sm" id="ankiPickCompletedBtn">✓ المقروءة فقط</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="ankiPickAllBtn">الكل</button>
+              <button type="button" class="btn btn-secondary btn-sm" id="ankiPickNoneBtn">إلغاء</button>
+            </div>
+          </div>
+          <div class="anki-stories-grid" id="ankiStoriesGrid"></div>
+        </div>
+
+        <div class="options-grid">
+          <div>
+            <label class="field-label" for="ankiScopeSelect">نطاق الكلمات</label>
+            <select class="select-control" id="ankiScopeSelect" style="width:100%;">
+              <option value="unexported">المكتشفة واليدوية غير المُصدَّرة بعد (موصى به)</option>
+              <option value="unlocked">كل الكلمات المكتشفة واليدوية</option>
+              <option value="review">الكلمات التي تحتاج مراجعة فقط</option>
+              <option value="custom">الكلمات المضافة يدوياً فقط</option>
+              <option value="phrases">⭐ بنك القوالب والتعبيرات فقط</option>
+              <option value="unlocked_and_phrases">المكتشفة + اليدوية + بنك القوالب</option>
+              <option value="all_platform">كل كلمات المنصة</option>
+            </select>
+          </div>
+
+          <div>
+            <label class="field-label" for="ankiDelimiterSelect">علامة الفصل بين الواجهة والخلف</label>
+            <select class="select-control" id="ankiDelimiterSelect" style="width:100%;">
+              <option value=":">نقطتان رأسيتان / كولون ( : ) — محمي 100%</option>
+              <option value=";">فاصلة منقوطة ( ; ) — محمي 100%</option>
+              <option value="\t">مسافة جدولة ( Tab )</option>
+            </select>
+          </div>
+          <div>
+            <label class="field-label" for="ankiFormatSelect">تنسيق وحجم خط البطاقة</label>
+            <select class="select-control" id="ankiFormatSelect" style="width:100%;">
+              <option value="html_lg">Anki HTML — خط كبير واضح جداً + تلوين (موصى به)</option>
+              <option value="html_xl">Anki HTML — خط ضخم جداً + تلوين</option>
+              <option value="html_plain_color">Anki HTML — خط كبير واضح بدون ألوان</option>
+              <option value="plain">نص عادي بسيط (Plain Text)</option>
+            </select>
+          </div>
+        </div>
+
+        <label class="check-pill" style="margin-bottom:14px; padding:8px 12px; font-size:12.6px;">
+          <input type="checkbox" id="optAnkiIncludeMnemonic" checked />
+          <span>💡 تضمين «جسور التذكّر الشخصية» (Mnemonics) داخل بطاقات Anki تلقائياً</span>
+        </label>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap; margin-bottom:14px;">
+          <button class="btn btn-primary" id="generateAnkiBtn">🎲 توليد ومعاينة بالخلط المتباعد</button>
+          <button class="btn btn-success" id="downloadAnkiBtn">⬇️ تحميل ملف Anki (.txt)</button>
+          <button class="btn btn-secondary" id="copyAnkiBtn">📋 نسخ المحتوى</button>
+        </div>
+
+        <div id="ankiMetaInfo" style="font-size:13px; color:var(--text-secondary); margin-bottom:10px;"></div>
+        <div class="anki-visual-preview" id="ankiVisualPreview" style="display:none;"></div>
+        <textarea class="textarea-control" id="ankiPreviewBox" readonly placeholder="اضغط (توليد ومعاينة) لرؤية البطاقات جاهزة للاستيراد..."></textarea>
+      </div>
+    </section>
+
+    <!-- VIEW 5: STRAIGHTFORWARD PDF STUDIO (V4.2) -->
+    <section class="view-section" id="view-pdf">
+      <div class="panel">
+        <div class="panel-header">
+          <h2>📄 تصدير PDF</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap;">
+            <button class="btn btn-secondary btn-sm" id="pdfSelectAllStoriesBtn">✓ الكل</button>
+            <button class="btn btn-secondary btn-sm" id="pdfClearStoriesBtn">إلغاء التحديد</button>
+          </div>
+        </div>
+
+        <!-- Step 1: Select Stories -->
+        <label class="field-label">1. اختر القصص:</label>
+        <div class="pdf-stories-checklist" id="pdfStoriesChecklist"></div>
+
+        <!-- Step 2: Simple Mode Switch -->
+        <label class="field-label">2. نمط التصدير:</label>
+        <div class="pdf-mode-grid" id="pdfModeGrid">
+          <button type="button" class="pdf-mode-card active" data-pdf-mode="pro">
+            <strong>✨ احترافي (Pro PDF)</strong>
+            <span>ملوّن ومنسّق: تظليل الكلمات، المعجم، شرح القواعد والجمل الصعبة — مع خيارات تخصيص منسدلة.</span>
+          </button>
+          <button type="button" class="pdf-mode-card" data-pdf-mode="basic">
+            <strong>📄 بسيط (Basic PDF)</strong>
+            <span>نصوص القصص الألمانية الصافية + الترجمة العربية فقط بدون أي إضافات.</span>
+          </button>
+        </div>
+
+        <!-- Step 3: Direct 1-Tap Export Bar + Collapsible Options Dropdown -->
+        <div class="pdf-action-bar">
+          <button class="btn btn-primary pdf-primary-cta" id="pdfPrintSaveBtn">🖨️ تصدير وحفظ كـ PDF الآن</button>
+          <button type="button" class="pdf-options-toggle-btn" id="pdfOptionsToggleBtn" aria-expanded="false">
+            <span id="pdfOptionsToggleLabel">⚙️ تخصيص الخيارات</span>
+            <span class="pdf-options-summary-chip" id="pdfOptionsSummaryChip">قرمزي • كامل</span>
+            <span class="pdf-options-chevron">▾</span>
+          </button>
+        </div>
+
+        <!-- COLLAPSIBLE OPTIONS DROPDOWN DRAWER (Closed by Default!) -->
+        <div class="pdf-options-drawer" id="pdfOptionsDrawer">
+          <div class="pdf-options-drawer-inner">
+            <div class="pdf-options-drawer-box">
+              <!-- Basic Options -->
+              <div id="pdfBasicOptionsPanel" style="display:none;">
+                <div class="options-grid" style="margin-bottom:8px;">
+                  <div>
+                    <label class="field-label" for="pdfBasicTransPos">موضع الترجمة العربية</label>
+                    <select class="select-control" id="pdfBasicTransPos" style="width:100%;">
+                      <option value="under_para">ترجمة هادئة تحت كل فقرة</option>
+                      <option value="after_story">النص الألماني كاملاً ثم الترجمة بعده</option>
+                      <option value="de_only">النص الألماني فقط بدون ترجمة</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="pdfBasicFontSize">حجم الخط في الـ PDF</label>
+                    <select class="select-control" id="pdfBasicFontSize" style="width:100%;">
+                      <option value="size-md">متوسط مريح (14.5pt)</option>
+                      <option value="size-lg" selected>كبير وواضح (16.5pt)</option>
+                      <option value="size-xl">كبير جداً (18.5pt)</option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              <!-- Pro Options -->
+              <div id="pdfProOptionsPanel">
+                <div class="options-grid">
+                  <div>
+                    <label class="field-label" for="pdfProFocusSelect">ماذا تريد أن يتضمن الـ PDF؟</label>
+                    <select class="select-control" id="pdfProFocusSelect" style="width:100%;">
+                      <option value="full">📚 القصص كاملة + الملحقات</option>
+                      <option value="grammar_only">📐 القواعد والجمل الصعبة والأمثلة فقط</option>
+                      <option value="vocab_only">🧠 كتيّب المفردات والأمثلة فقط</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="pdfPaletteSelect">قالب الألوان</label>
+                    <select class="select-control" id="pdfPaletteSelect" style="width:100%;">
+                      <option value="palette-crimson">🌹 قرمزي احترافي (أبيض)</option>
+                      <option value="palette-navy">📘 أكاديمي أزرق (أبيض)</option>
+                      <option value="palette-dark">🖤 ليلي AMOLED</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label class="field-label" for="pdfProFontSize">حجم الخط</label>
+                    <select class="select-control" id="pdfProFontSize" style="width:100%;">
+                      <option value="size-md">متوسط أنيق (14.5pt)</option>
+                      <option value="size-lg" selected>كبير وواضح (16.5pt)</option>
+                      <option value="size-xl">كبير جداً (18.5pt)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <label class="field-label">العناصر التفصيلية:</label>
+                <div class="pdf-pro-options-grid" style="margin-bottom:8px;">
+                  <label class="check-pill"><input type="checkbox" id="optPdfCover" checked /><span>🖼️ صورة الغلاف والترويسة</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfHlPrimary" checked /><span>🔴 تظليل الكلمات الأساسية</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfHlSecondary" checked /><span>💠 تظليل الكلمات الثانوية</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfParaTrans" checked /><span>🌐 ترجمة تحت كل فقرة</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfVocabCards" checked /><span>📖 بطاقات معجم الأساسية</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfSecTable" checked /><span>💠 جدول الكلمات الثانوية</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfGrammarSyntax" checked /><span>🧩 شرح القواعد والجمل الصعبة</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfExercises" /><span>⚡ التمارين للتدريب</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfAnswerKey" checked /><span>🔑 مفتاح الإجابات</span></label>
+                  <label class="check-pill"><input type="checkbox" id="optPdfCustomVocab" checked /><span>✏️ كلماتي اليدوية</span></label>
+                </div>
+              </div>
+
+              <div class="pdf-drawer-footer">
+                <span style="font-size:12px; color:var(--text-secondary);">خيار بديل في حال أردت حفظ ملف طباعة منفصل:</span>
+                <button type="button" class="btn btn-secondary btn-sm" id="pdfDownloadSheetBtn">⬇️ حفظ كصفحة HTML للطباعة</button>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Clean Live Preview -->
+        <div class="pdf-preview-toggle-row">
+          <span style="font-size:13px; font-weight:700; color:var(--text-secondary);">👁️ معاينة حية لشكل الـ PDF</span>
+          <button type="button" class="btn btn-secondary btn-sm" id="pdfTogglePreviewBtn">إخفاء المعاينة</button>
+        </div>
+        <div class="pdf-preview-stage" id="pdfPreviewStage"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 6: AI CONTEXT SYNC, STANDALONE HTML EXPORT & BACKUP -->
+    <section class="view-section" id="view-sync">
+      <!-- STANDALONE SINGLE-FILE HTML EXPORTER (V10.2 DUAL-MODE: PERSONAL vs CLEAN SHARE) -->
+      <div class="panel" style="border-color:var(--accent-border);">
+        <div class="panel-header">
+          <h2>📦 تصدير المنصة كصفحة HTML واحدة مستقلة</h2>
+        </div>
+        <p style="margin-top:0; font-size:13.6px; color:var(--text-secondary); line-height:1.6;">
+          حوّل المنصة بالكامل (التصميم، كل المحركات، والقصص الحالية) إلى <strong>ملف HTML واحد فقط</strong> يعمل 100% أوفلاين على أي هاتف أو كمبيوتر — اختر نوع النسخة المطلوبة:
+        </p>
+
+        <div class="standalone-mode-grid">
+          <button type="button" class="pdf-mode-card active" data-standalone-mode="personal">
+            <strong>🧠 نسختي الشخصية (بتقدمي الكامل)</strong>
+            <span>تضم كل القصص + تقدمك، كلماتك المكتشفة واليدوية، بيانات Anki، القوالب، جلساتك، وإعداداتك للنسخ أو النقل لجهازك الآخر.</span>
+          </button>
+          <button type="button" class="pdf-mode-card" data-standalone-mode="clean">
+            <strong>🎁 نسخة نظيفة للمشاركة (بدون تقدمي)</strong>
+            <span>تضم المنصة بالقصص الحالية فقط <strong>فارغة تماماً (0% تقدم)</strong> وبمساحة تخزين معزولة لإرسالها لأي شخص ليبدأ من الصفر!</span>
+          </button>
+        </div>
+
+        <div class="standalone-clean-opts" id="standaloneCleanOpts">
+          <label class="check-pill" style="padding:8px 12px; font-size:12.6px;">
+            <input type="checkbox" id="optCleanIncludeCovers" checked />
+            <span>🖼️ تضمين الأغلفة المخصصة للقصص في النسخة النظيفة</span>
+          </label>
+          <label class="check-pill" style="padding:8px 12px; font-size:12.6px;">
+            <input type="checkbox" id="optCleanExcludeFree" />
+            <span>📝 استبعاد النصوص الحرة الخاصة بي (القصص المنهجية فقط)</span>
+          </label>
+        </div>
+
+        <div class="standalone-summary-bar" id="standaloneSummaryBar"></div>
+
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-primary" id="exportStandaloneHtmlBtn" style="width:100%;">⬇️ تصدير نسختي الشخصية الكاملة (.html)</button>
+        </div>
+      </div>
+
+      <!-- AI CONTEXT FOOTPRINT (V6.1 Detailed Pro Dossier) -->
+      <div class="panel">
+        <div class="panel-header">
+          <h2>🤖 مُصدِّر «البصمة التعليمية» للذكاء الاصطناعي</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <select class="select-control" id="aiSyncModeSelect" style="padding:6px 10px; font-size:12.5px;">
+              <option value="detailed" selected>📋 بصمة تفصيلية احترافية (موصى به)</option>
+              <option value="compact">⚡ بصمة مختصرة</option>
+            </select>
+            <button class="btn btn-primary btn-sm" id="copyAiSyncBtn">📋 نسخ البصمة للـ AI</button>
+          </div>
+        </div>
+        <p style="margin-top:0; font-size:13.6px; color:var(--text-secondary);">
+          تشمل تشخيصاً كاملاً لمستواك: وتيرة التعلم والجلسات، تغطية تصنيفات الرفّ، معدل الأخطاء في كل قصة، الكلمات الضعيفة والمضافة يدوياً، خريطة القواعد، ومواصفات دقيقة للدفعة القادمة.
+        </p>
+        <textarea class="textarea-control" id="aiSyncPreview" readonly style="min-height:280px;"></textarea>
+      </div>
+
+      <!-- PRIVATE GITHUB GIST CLOUD SYNC PANEL (V11.0) -->
+      <div class="panel" style="border-color:var(--info-border);">
+        <div class="panel-header" style="margin-bottom:8px;">
+          <h2>☁️ المزامنة السحابية الخاصة (GitHub Gist)</h2>
+          <span class="idb-badge" style="background:var(--info-soft); color:var(--info); border-color:var(--info-border);">مجانية • مشفّرة HTTPS</span>
+        </div>
+        <p style="margin-top:0; font-size:13.4px; color:var(--text-secondary); line-height:1.6;">
+          زامن قصصك وكلماتك وبيانات Anki وجلساتك تلقائياً بين <strong>الموبايل واللاب</strong> داخل ملف سري خاص بك وحدك (Secret Gist) بدون أي برامج أو خوادم — وتظل المنصة أوفلاين بالكامل عند انقطاع الإنترنت.
+        </p>
+        <div class="cloud-status-banner" id="cloudPanelStatusText">غير مربوط بعد — أضف GitHub Token مجاني مرة واحدة للمزامنة بين الموبايل واللاب</div>
+        <div style="display:flex; gap:9px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-primary" id="cloudSyncNowBtn">☁️ مزامنة الآن</button>
+          <button type="button" class="btn btn-secondary" id="cloudOpenConfigBtn">⚙️ إعداد التوكن والخيارات</button>
+        </div>
+      </div>
+
+      <!-- JSON BACKUP -->
+      <div class="panel">
+        <div class="panel-header">
+          <h3>💾 النسخ الاحتياطي ونقل التقدم (موبايل ↔ كمبيوتر)</h3>
+        </div>
+        <div class="storage-meter-box" id="storageMeterBox"></div>
+        <p style="margin-top:0; font-size:13.5px; color:var(--text-secondary); line-height:1.6;">
+          يحفظ ملف النسخة الاحتياطية (JSON) <strong>كل قصصك المضافة وتقدمك وكلماتك وبيانات Anki وجسور التذكّر والجلسات والأغلفة</strong> لنقلها لأي جهاز. <span style="color:var(--text-muted); font-size:12.4px;">(ملاحظة: ملفات الـ MP3 المرفقة تُحفظ في قاعدة الصوتيات المحلية فقط للحفاظ على خفة حجم النسخة).</span>
+        </p>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button class="btn btn-secondary" id="exportBackupBtn">⬇️ تصدير نسخة احتياطية (JSON)</button>
+          <button class="btn btn-secondary" id="importBackupBtn">⬆️ استعادة نسخة احتياطية</button>
+          <button class="btn btn-info" id="runDiagnosticsBtn">🔍 فحص سلامة المنصة</button>
+          <input type="file" id="importBackupInput" accept=".json" hidden />
+        </div>
+        <div class="diag-report-box" id="diagReportBox"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 7: DEDICATED FULL INSIGHTS & SESSION LOG PAGE (Accessible from Side Shelf!) -->
+    <section class="view-section" id="view-insights">
+      <div class="reader-back-row">
+        <button class="btn btn-secondary btn-sm" id="backFromInsightsBtn">→ العودة لمكتبة القصص</button>
+        <span style="font-size:13px; font-weight:800; color:var(--accent);">📊 الإحصاءات وسجل الجلسات</span>
+      </div>
+      <div id="fullInsightsContainer"></div>
+    </section>
+
+    <!-- VIEW 8: LIVING GRAMMAR ENCYCLOPEDIA (V9.0 — Accessible from Side Shelf!) -->
+    <section class="view-section" id="view-grammar">
+      <div class="reader-back-row">
+        <button class="btn btn-secondary btn-sm" id="backFromGrammarBtn">→ العودة لمكتبة القصص</button>
+        <span id="grammarEncycCount" style="font-size:13px; font-weight:800; color:var(--syntax-accent);">📐 موسوعة القواعد الشخصية</span>
+      </div>
+
+      <div class="panel" style="margin-bottom:14px;">
+        <div class="panel-header" style="margin-bottom:10px;">
+          <h2>📐 موسوعة القواعد الشخصية المتولّدة تلقائياً</h2>
+        </div>
+        <p style="margin:0 0 12px; font-size:13.2px; color:var(--text-secondary);">
+          تجمع تلقائياً كل الجمل المحلّلة (✦) والأفعال المرتبطة بحروف جر من جميع قصصك في فهرس واحد قابل للبحث والاختبار الفوري.
+        </p>
+        <div class="filter-bar" style="margin-bottom:10px;">
+          <input type="search" class="input-control" id="grammarEncycSearch" placeholder="ابحث عن قاعدة (مثل: obwohl, Dativ, weil, auffallen)..." style="flex:1; min-width:190px;" />
+        </div>
+        <div class="cloze-mode-pills">
+          <button type="button" class="cloze-pill-btn active" data-genc-filter="all">الكل</button>
+          <button type="button" class="cloze-pill-btn" data-genc-filter="syntax">✦ تراكيب الجمل</button>
+          <button type="button" class="cloze-pill-btn" data-genc-filter="preps">🔗 أفعال وحروف جر</button>
+          <button type="button" class="cloze-pill-btn" data-genc-filter="weak">⚠️ تحتاج تدريباً (&lt;75%)</button>
+        </div>
+      </div>
+
+      <div id="grammarEncycContainer"></div>
+    </section>
+  </main>
+
+  <!-- NATIVE MOBILE GLASSMORPHIC BOTTOM TAB BAR (Zero Clipping, Thumb-Friendly, Auto-Hides in Reader!) -->
+  <nav class="mobile-bottom-nav" id="mobileBottomNav" role="tablist" aria-label="شريط التنقل السفلي">
+    <button class="m-nav-item active" data-view="library">
+      <svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+      <span>القصص</span>
+    </button>
+    <button class="m-nav-item" data-view="vault">
+      <svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 2a7 7 0 0 0-7 7c0 2.5 1.3 4.7 3.3 6 .4.3.7.8.7 1.3V18h6v-1.7c0-.5.3-1 .7-1.3A7 7 0 0 0 12 2z"/><line x1="9" y1="21" x2="15" y2="21"/></svg>
+      <span>الكلمات</span>
+      <span class="m-nav-badge" id="mobileNavVocabCount">0</span>
+    </button>
+    <button class="m-nav-item" data-view="anki">
+      <svg class="ui-ico" viewBox="0 0 24 24"><rect x="3" y="5" width="14" height="14" rx="2"/><path d="M7 3h12a2 2 0 0 1 2 2v12"/></svg>
+      <span>Anki</span>
+    </button>
+    <button class="m-nav-item" data-view="pdf">
+      <svg class="ui-ico" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>
+      <span>PDF</span>
+    </button>
+    <button class="m-nav-item" data-view="sync">
+      <svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 3l1.8 4.2L18 9l-4.2 1.8L12 15l-1.8-4.2L6 9l4.2-1.8L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+      <span>AI</span>
+    </button>
+  </nav>
+
+  <!-- FLOATING INTERACTIVE GERMAN AUDIO READER DOCK -->
+  <div class="audio-dock" id="audioPlayerDock" role="region" aria-label="مشغّل القراءة الصوتية التفاعلية">
+    <div class="audio-settings-popover" id="audioMirrorPopover">
+      <div style="font-size:13px; font-weight:800; color:var(--accent);">🎙️ مرآة النطق للجملة الحالية</div>
+      <div class="mirror-bar" id="dockVoiceMirrorBar" style="margin:0;"></div>
+    </div>
+
+    <div class="audio-settings-popover" id="audioSettingsPopover">
+      <div>
+        <label class="field-label" for="audioVoiceSelect">🎙️ اختيار الصوت الألماني (الألمانية فقط):</label>
+        <select class="select-control" id="audioVoiceSelect" style="width:100%;"></select>
+        <div id="audioVoiceHint" style="display:none; margin-top:6px; font-size:11.8px; color:var(--warning); line-height:1.5;"></div>
+      </div>
+      <div>
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
+          <label class="field-label" for="audioSpeedRange" style="margin:0;">⚡ سرعة النطق:</label>
+          <strong class="ltr-isolate" id="audioSpeedReadout" style="font-size:12.5px; color:var(--accent);">0.90x</strong>
+        </div>
+        <input type="range" id="audioSpeedRange" min="0.5" max="1.5" step="0.05" value="0.9" style="width:100%; accent-color:var(--accent);" />
+      </div>
+      <label class="check-pill" style="padding:7px 10px; font-size:12.5px;">
+        <input type="checkbox" id="audioAutoScrollCb" checked />
+        <span>📜 تمرير تلقائي ناعم مع الكلمة المنطوقة</span>
+      </label>
+    </div>
+
+    <div class="mp3-attached-bar" id="mp3AttachedBar">
+      <span id="mp3AttachedName" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:52%;"></span>
+      <div style="display:flex; gap:6px; align-items:center;">
+        <button type="button" class="btn btn-secondary btn-sm" id="mp3SwitchSourceBtn" style="padding:3px 8px; font-size:11.2px;">🎵 MP3</button>
+        <button type="button" class="btn btn-danger-soft btn-sm" id="mp3DeleteAttachedBtn" style="padding:3px 7px; font-size:11.2px;" title="حذف الـ MP3 المرفق">🗑️</button>
+      </div>
+    </div>
+
+    <div class="audio-progress-track">
+      <div class="audio-progress-fill" id="audioProgressFill"></div>
+    </div>
+
+    <div class="audio-dock-row">
+      <div class="audio-transport">
+        <button class="audio-btn" id="audioPrevBtn" title="الجملة السابقة">⏮</button>
+        <button class="audio-btn primary" id="audioPlayPauseBtn" title="تشغيل / إيقاف مؤقت">▶</button>
+        <button class="audio-btn" id="audioNextBtn" title="الجملة التالية">⏭</button>
+      </div>
+
+      <div class="audio-meta-col">
+        <span class="audio-meta-title">🎧 قراءة ألمانية تفاعلية</span>
+        <span class="audio-meta-sub" id="audioProgressText">جاهز للقراءة</span>
+      </div>
+
+      <div class="audio-transport">
+        <button class="audio-speed-chip" id="audioSpeedBtn" title="تغيير سرعة القراءة">0.9x</button>
+        <button class="audio-btn" id="audioRepeatBtn" title="تكرار الجملة الحالية للتدريب">🔁</button>
+        <button class="audio-btn" id="audioMirrorBtn" title="مرآة النطق: سجّل صوتك وقارنه بالمحرّك">🎙️</button>
+        <button class="audio-btn" id="audioMp3Btn" title="تصدير أو إرفاق ملف MP3">🎵</button>
+        <button class="audio-btn" id="audioOptBtn" title="اختيار الصوت وإعدادات القراءة">🎛️</button>
+        <button class="audio-btn" id="audioCloseBtn" title="إغلاق المشغّل">✕</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ULTRA-MINIMAL SECONDARY WORD TRANSLATION PILL -->
+  <div class="sec-mini-pill" id="secMiniPill" role="tooltip"></div>
+
+  <!-- MAIN POPOVER -->
+  <div class="vocab-popup-backdrop" id="vocabPopupBackdrop"></div>
+  <div class="vocab-popup" id="vocabPopup" role="dialog" aria-modal="true"></div>
+
+  <!-- READER & LONG-PRESS SETTINGS MODAL -->
+  <div class="modal-overlay" id="settingsModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:12px;">
+        <h3>⚙️ إعدادات القراءة والتفاعل</h3>
+        <button class="icon-btn" id="closeSettingsBtn">✕</button>
+      </div>
+
+      <label class="field-label">سلوك الضغط الطويل على أي كلمة عادية في النص (Long-Press):</label>
+      <div class="radio-card-list" id="longPressOptionsList" style="margin-bottom:16px;">
+        <label class="radio-card" data-lp-val="google_popup">
+          <input type="radio" name="longPressAction" value="google_popup" />
+          <div>
+            <strong>🌐 فتح نافذة ترجمة جوجل المنبثقة (موصى به)</strong>
+            <span>يترجم الكلمة فوراً في نافذة أنيقة مع زر فتح تطبيق جوجل وخيار حفظها لـ Anki</span>
+          </div>
+        </label>
+        <label class="radio-card" data-lp-val="google_app">
+          <input type="radio" name="longPressAction" value="google_app" />
+          <div>
+            <strong>📱 فتح تطبيق ترجمة جوجل مباشرةً</strong>
+            <span>يفتح تطبيق Google Translate على أندرويد فور الضغط الطويل</span>
+          </div>
+        </label>
+        <label class="radio-card" data-lp-val="manual">
+          <input type="radio" name="longPressAction" value="manual" />
+          <div>
+            <strong>✏️ فتح إضافة الترجمة اليدوية مباشرةً</strong>
+            <span>لإدخال معناك الخاص وحفظه في ركن الكلمات و Anki فوراً</span>
+          </div>
+        </label>
+        <label class="radio-card" data-lp-val="off">
+          <input type="radio" name="longPressAction" value="off" />
+          <div>
+            <strong>✋ إيقاف الضغط الطويل المخصص (التحديد الافتراضي للمتصفح)</strong>
+            <span>يترك الضغط الطويل لتحديد النص العادي في أندرويد دون أي تداخل</span>
+          </div>
+        </label>
+      </div>
+
+      <label class="check-pill" style="margin-bottom:10px;">
+        <input type="checkbox" id="optTapTranslatePlain" checked />
+        <span>👆 تفعيل الترجمة بضغطة واحدة (بدون ضغط مطوّل) على أي كلمة عادية غير مظلّلة</span>
+      </label>
+      <label class="check-pill" style="margin-bottom:12px;">
+        <input type="checkbox" id="optSoundEffects" checked />
+        <span>🔔 تشغيل صوت تشجيعي لطيف عند الإجابة الصحيحة وإتمام القصص</span>
+      </label>
+
+      <label class="field-label">🎨 أجواء القراءة (4 ثيمات مدروسة):</label>
+      <div class="theme-picker-grid" id="themePickerGrid">
+        <button type="button" class="theme-swatch-btn" data-pick-theme="dark">
+          <span class="theme-swatch-dot" style="background:#000000;"></span>
+          <span>AMOLED أسود</span>
+        </button>
+        <button type="button" class="theme-swatch-btn" data-pick-theme="slate">
+          <span class="theme-swatch-dot" style="background:#0f172a;"></span>
+          <span>كحلي ليلي</span>
+        </button>
+        <button type="button" class="theme-swatch-btn" data-pick-theme="sepia">
+          <span class="theme-swatch-dot" style="background:#f4ecd8; border-color:#b45309;"></span>
+          <span>ورق كتاب دافئ</span>
+        </button>
+        <button type="button" class="theme-swatch-btn" data-pick-theme="light">
+          <span class="theme-swatch-dot" style="background:#ffffff; border-color:#71717a;"></span>
+          <span>أبيض نقي</span>
+        </button>
+      </div>
+
+      <div class="options-grid" style="margin-bottom:12px;">
+        <div>
+          <label class="field-label" for="optLineHeight">↕️ تباعد الأسطر:</label>
+          <select class="select-control" id="optLineHeight" style="width:100%;">
+            <option value="1.65">مضغوط (1.65)</option>
+            <option value="1.95" selected>متوازن ومريح (1.95)</option>
+            <option value="2.25">واسع للتأمل (2.25)</option>
+          </select>
+        </div>
+        <div>
+          <label class="field-label" for="optReaderWidth">↔️ عرض عمود النص:</label>
+          <select class="select-control" id="optReaderWidth" style="width:100%;">
+            <option value="narrow">ضيق (أسلوب كتاب)</option>
+            <option value="normal" selected>متوازن</option>
+            <option value="wide">كامل العرض</option>
+          </select>
+        </div>
+      </div>
+
+      <label class="check-pill" style="margin-bottom:12px;">
+        <input type="checkbox" id="optHaptics" checked />
+        <span>📳 اهتزاز لمسي خفيف (Haptics) عند الإجابة الصحيحة والإنجاز</span>
+      </label>
+
+      <div style="margin-bottom:16px;">
+        <label class="field-label" for="optDailyGoalMin">⏱️ هدف القراءة اليومي (في لوحة الإنجازات):</label>
+        <select class="select-control" id="optDailyGoalMin" style="width:100%;">
+          <option value="10">10 دقائق يومياً (بداية هادئة)</option>
+          <option value="15" selected>15 دقيقة يومياً (متوازن وموصى به)</option>
+          <option value="20">20 دقيقة يومياً (تقدّم سريع)</option>
+          <option value="30">30 دقيقة يومياً (مكثّف)</option>
+          <option value="45">45 دقيقة يومياً (احترافي)</option>
+        </select>
+      </div>
+
+      <div style="background:var(--bg-elevated); border:1px solid var(--info-border); border-radius:13px; padding:11px 13px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <div style="min-width:0; flex:1;">
+          <strong style="display:block; font-size:13.2px;">☁️ المزامنة السحابية (GitHub Gist)</strong>
+          <span id="settingsCloudSubText" style="font-size:11.6px; color:var(--text-secondary);">غير مربوط بعد — مزامنة مجانية وسرية بين الموبايل واللاب</span>
+        </div>
+        <button type="button" class="btn btn-info btn-sm" id="settingsOpenCloudBtn">إعداد / مزامنة</button>
+      </div>
+
+      <div style="background:var(--bg-elevated); border:1px solid var(--success-border); border-radius:13px; padding:11px 13px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
+        <div style="min-width:0; flex:1;">
+          <strong style="display:block; font-size:13.2px;">📲 التطبيق والتحديث التلقائي (PWA)</strong>
+          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V12.0.0 • جاهز للعمل أوفلاين</span>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button type="button" class="btn btn-success btn-sm" id="settingsInstallPwaBtn" style="display:none;">📲 تثبيت كتطبيق</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="settingsCheckUpdateBtn">🔄 فحص التحديث</button>
+        </div>
+      </div>
+
+      <div style="display:flex; justify-content:flex-end;">
+        <button class="btn btn-primary" id="saveSettingsCloseBtn">✓ حفظ وإغلاق</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- MULTI-STORY BATCH IMPORTER + INSTANT FREE-TEXT READER MODAL (V7.5) -->
+  <div class="modal-overlay" id="importStoryModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:10px;">
+        <h3>➕ إضافة محتوى للمنصة</h3>
+        <button class="icon-btn" id="closeImportStoryBtn">✕</button>
+      </div>
+
+      <div class="sub-tabs" style="margin-bottom:14px;">
+        <button type="button" class="sub-tab active" data-import-tab="batch">📥 استيراد نصوص (JSON/JS)</button>
+        <button type="button" class="sub-tab" data-import-tab="freetext">📝 قراءة نص ألماني حر</button>
+      </div>
+
+      <!-- TAB 1: STRUCTURED BATCH IMPORTER -->
+      <div id="importBatchPane">
+        <p style="margin:0 0 11px; font-size:13px; color:var(--text-secondary); line-height:1.6;">
+          الصق <strong>قصة واحدة أو عدة قصص معاً</strong>، أو اختر مباشرةً <strong>ملف صفحة HTML مستقلة من إصدار قديم (.html)</strong> لاستخراج كل قصصه تلقائياً بضغطة واحدة وحفظها داخل <strong>IndexedDB</strong>!
+        </p>
+        <div style="margin-bottom:10px; display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+          <button class="btn btn-secondary btn-sm" id="uploadStoryFileBtn">📂 اختيار ملفات (.json / .js / .html مستقلة)</button>
+          <input type="file" id="uploadStoryFileInput" accept=".json,.js,.txt,.html,.htm" multiple hidden />
+          <span id="importBatchCounter" style="font-size:12px; color:var(--accent); font-weight:700;"></span>
+        </div>
+        <div id="importOverwriteWarning" style="display:none; margin-bottom:10px; padding:8px 11px; border-radius:10px; background:var(--warning-soft); border:1px solid var(--warning-border); font-size:12.4px; font-weight:700;"></div>
+        <textarea class="textarea-control" id="importStoryTextarea" placeholder='الصق هنا نصاً واحداً أو عدة نصوص معاً (مصفوفة JSON أو عدة register({...}))...' style="min-height:175px; margin-bottom:12px;"></textarea>
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button class="btn btn-secondary" id="cancelImportStoryBtn">إلغاء</button>
+          <button class="btn btn-primary" id="confirmImportStoryBtn">✓ إضافة وحفظ النصوص</button>
+        </div>
+      </div>
+
+      <!-- TAB 2: INSTANT FREE-TEXT GERMAN READER (V7.5) -->
+      <div id="importFreeTextPane" style="display:none;">
+        <p style="margin:0 0 10px; font-size:13px; color:var(--text-secondary); line-height:1.55;">
+          الصق <strong>أي مقال أو كتاب أو فقرة ألمانية حرة</strong> (من DW أو Zeit أو كتابك) لتُفتح فوراً بكل أدوات القارئ: الصوت كلمة بكلمة، الإخفاء الذكي، عدسة الأجناس، الإملاء، ترجمة جوجل، Anki وPDF!
+        </p>
+
+        <div class="options-grid" style="margin-bottom:10px; gap:8px;">
+          <input type="text" class="input-control ltr-isolate" id="freeTextTitleInput" placeholder="عنوان النص بالألماني (اختياري)" />
+          <input type="text" class="input-control" id="freeTextSubtitleInput" placeholder="وصف مختصر بالعربي (اختياري)" />
+          <select class="select-control" id="freeTextCatSelect">
+            <option value="daily">🌆 حياتي / عام</option>
+            <option value="scientific">🔬 علمي ومعرفي</option>
+            <option value="philosophical">🏛️ فلسفي</option>
+            <option value="reflective">🧠 فكري ونفسي</option>
+            <option value="literary">📜 أدبي وتاريخي</option>
+            <option value="professional">💼 مهني وعملي</option>
+          </select>
+          <select class="select-control" id="freeTextLevelSelect">
+            <option value="Free">Free (نص حر)</option>
+            <option value="A2">A2</option>
+            <option value="A2+">A2+</option>
+            <option value="B1" selected>B1</option>
+            <option value="B1+">B1+</option>
+            <option value="B2">B2</option>
+          </select>
+        </div>
+
+        <div class="freetext-stats-pill" id="freeTextLiveStats">
+          <span>الصق أي مقال أو فقرة ألمانية (DW / كتاب / خبر)</span>
+          <span>0 كلمة</span>
+        </div>
+
+        <textarea class="writing-textarea" id="freeTextBodyInput" placeholder="Füge hier einen beliebigen deutschen Text ein..." style="min-height:175px;"></textarea>
+
+        <div style="display:flex; justify-content:flex-end; gap:8px;">
+          <button type="button" class="btn btn-primary" id="confirmFreeTextBtn" style="width:100%;">🚀 حفظ وفتح النص في القارئ التفاعلي</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INTERACTIVE DICTATION LAB MODAL (V7.0) -->
+  <div class="modal-overlay" id="dictationModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:8px;">
+        <h3>✍️ مختبر الإملاء والاستماع الأعمى</h3>
+        <button class="icon-btn" id="closeDictationModalBtn">✕</button>
+      </div>
+      <div id="dictationStoryTitle" style="font-size:12.8px; color:var(--accent); font-weight:700; margin-bottom:12px;"></div>
+      <div id="dictationModalBody"></div>
+    </div>
+  </div>
+
+  <!-- DAILY 3-MINUTE WEAKNESS BLITZ MODAL (V7.0) -->
+  <div class="modal-overlay" id="blitzModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:10px;">
+        <h3>⚡ تحدي الـ 3 دقائق لنقاط الضعف</h3>
+        <button class="icon-btn" id="closeBlitzModalBtn">✕</button>
+      </div>
+      <div id="blitzModalBody"></div>
+    </div>
+  </div>
+
+  <!-- GUIDED AUTOPILOT SESSION LAUNCHER MODAL (V9.5) -->
+  <div class="modal-overlay" id="autopilotModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:8px;">
+        <h3>🚀 جلسة اليوم الموجّهة (Autopilot)</h3>
+        <button class="icon-btn" id="closeAutopilotModalBtn">✕</button>
+      </div>
+      <p style="margin:0 0 12px; font-size:13.2px; color:var(--text-secondary); line-height:1.6;">
+        تدير لك المنصة الروتين العلمي الكامل تلقائياً خطوة بخطوة بلا أي حيرة:
+      </p>
+      <div style="display:flex; flex-direction:column; gap:7px; margin-bottom:14px; font-size:12.6px;">
+        <div class="quiz-card" style="margin:0; padding:9px 12px;"><strong>1. الإحماء (10%):</strong> إنقاذ الكلمات الأضعف قبل النسيان</div>
+        <div class="quiz-card" style="margin:0; padding:9px 12px;"><strong>2. الغمر السمعي (30%):</strong> فتح الدرس التالي بالوضع البسيط + الاستماع الألماني</div>
+        <div class="quiz-card" style="margin:0; padding:9px 12px;"><strong>3. القراءة والتمارين (35%):</strong> القراءة التفاعلية الكاملة وحل الاختبارات</div>
+        <div class="quiz-card" style="margin:0; padding:9px 12px;"><strong>4. الإنتاج والحفظ (25%):</strong> الاسترجاع العكسي / الإملاء + حفظ تلقائي للجلسة في السجل</div>
+      </div>
+
+      <label class="field-label">اختر مدة جلستك الآن:</label>
+      <div style="display:grid; grid-template-columns:repeat(3, 1fr); gap:8px;">
+        <button type="button" class="btn btn-secondary" data-start-ap-min="15">⚡ 15 دقيقة</button>
+        <button type="button" class="btn btn-primary" data-start-ap-min="20">🚀 20 دقيقة</button>
+        <button type="button" class="btn btn-secondary" data-start-ap-min="30">🔥 30 دقيقة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 2-MINUTE MICRO-DRILLS MODAL (GENDER & PREPOSITION SPRINT — V9.5) -->
+  <div class="modal-overlay" id="sprintModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:10px;">
+        <h3>⚡ سباق الدقيقتين السريع (2-Min Micro-Drills)</h3>
+        <button class="icon-btn" id="closeSprintModalBtn">✕</button>
+      </div>
+      <div id="sprintModalBody"></div>
+    </div>
+  </div>
+
+  <!-- BACK-TRANSLATION / ACTIVE RECALL MODAL (V9.0) -->
+  <div class="modal-overlay" id="backTransModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:8px;">
+        <h3>🔄 الاسترجاع العكسي (عربي ← ألماني)</h3>
+        <button class="icon-btn" id="closeBackTransModalBtn">✕</button>
+      </div>
+      <div id="backTransStoryTitle" style="font-size:12.8px; color:var(--accent); font-weight:700; margin-bottom:12px;"></div>
+      <div id="backTransModalBody"></div>
+    </div>
+  </div>
+
+  <!-- DEEP READING POMODORO MODAL (V7.5) -->
+  <div class="modal-overlay" id="pomodoroModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:8px;">
+        <h3>🍅 بومودورو القراءة العميقة</h3>
+        <button class="icon-btn" id="closePomoModalBtn">✕</button>
+      </div>
+      <p style="margin:0 0 10px; font-size:12.8px; color:var(--text-secondary);">
+        اضبط مدة تركيزك ثم أغلق هذه النافذة واقرأ بحرية؛ سيبقى العدّاد ظاهراً بهدوء في الشريط العلوي وينبّهك عند الانتهاء لحفظ الجلسة.
+      </p>
+
+      <div class="pomo-presets-row">
+        <button type="button" class="pomo-preset-btn" data-pomo-min="15">15 د</button>
+        <button type="button" class="pomo-preset-btn" data-pomo-min="20">20 د</button>
+        <button type="button" class="pomo-preset-btn active" data-pomo-min="25">25 د</button>
+        <button type="button" class="pomo-preset-btn" data-pomo-min="30">30 د</button>
+        <button type="button" class="pomo-preset-btn" data-pomo-min="45">45 د</button>
+      </div>
+
+      <div class="pomo-ring-stage">
+        <div class="pomo-svg-wrap">
+          <svg class="pomo-svg" viewBox="0 0 176 176">
+            <circle class="pomo-track" cx="88" cy="88" r="76"/>
+            <circle class="pomo-fill" id="pomoRingFill" cx="88" cy="88" r="76"/>
+          </svg>
+          <div class="pomo-clock-center">
+            <div class="pomo-clock-digits ltr-isolate" id="pomoDigitsEl">25:00</div>
+            <div class="pomo-clock-state" id="pomoStateLabel">جاهز</div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap;">
+        <button type="button" class="btn btn-primary" id="pomoStartPauseBtn" style="flex:1; min-width:170px;">▶ ابدأ جلسة التركيز</button>
+        <button type="button" class="btn btn-secondary" id="pomoResetBtn">↺ إعادة</button>
+      </div>
+
+      <div class="pomo-done-banner" id="pomoDoneBanner">
+        <div style="font-size:14.5px; font-weight:800; color:var(--success); margin-bottom:6px;">🎉 أحسنت! اكتملت جلسة التركيز العميق</div>
+        <div style="display:flex; gap:8px; flex-wrap:wrap;">
+          <input type="text" class="input-control" id="pomoDoneNoteInput" placeholder="ملاحظة اختيارية للجلسة..." style="flex:1; min-width:160px;" />
+          <button type="button" class="btn btn-success btn-sm" id="pomoSaveToLogBtn">💾 حفظ الجلسة في السجل</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SHAREABLE HIGH-RES CANVAS QUOTE CARD STUDIO MODAL (V7.5) -->
+  <div class="modal-overlay" id="quoteCardModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:10px;">
+        <h3>🖼️ بطاقة اقتباس مصوّرة (PNG)</h3>
+        <button class="icon-btn" id="closeQuoteModalBtn">✕</button>
+      </div>
+
+      <div class="quote-canvas-stage">
+        <canvas id="quoteCardCanvas" class="quote-canvas-preview"></canvas>
+      </div>
+
+      <div class="quote-palettes-row">
+        <button type="button" class="quote-pal-btn active" data-quote-pal="noir"><span class="theme-swatch-dot" style="background:#000; border-color:#e11d48;"></span><span>AMOLED قرمزي</span></button>
+        <button type="button" class="quote-pal-btn" data-quote-pal="midnight"><span class="theme-swatch-dot" style="background:#0b132b; border-color:#fbbf24;"></span><span>كحلي وذهبي</span></button>
+        <button type="button" class="quote-pal-btn" data-quote-pal="parchment"><span class="theme-swatch-dot" style="background:#f4ecd8; border-color:#b4233c;"></span><span>ورق كتاب فاخر</span></button>
+        <button type="button" class="quote-pal-btn" data-quote-pal="emerald"><span class="theme-swatch-dot" style="background:#052e16; border-color:#34d399;"></span><span>زمرد ليلي</span></button>
+      </div>
+
+      <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; justify-content:space-between; margin-bottom:12px;">
+        <div class="cloze-mode-pills">
+          <button type="button" class="cloze-pill-btn active" data-quote-ratio="portrait">📱 بورتريه (4:5)</button>
+          <button type="button" class="cloze-pill-btn" data-quote-ratio="square">⬜ مربع (1:1)</button>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap; font-size:12.2px;">
+          <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="optQuoteShowAr" checked style="accent-color:var(--accent);" /><span>الترجمة</span></label>
+          <label style="display:inline-flex; align-items:center; gap:5px; cursor:pointer;"><input type="checkbox" id="optQuoteShowMeta" checked style="accent-color:var(--accent);" /><span>العنوان</span></label>
+        </div>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="downloadQuotePngBtn" style="width:100%;">⬇️ حفظ البطاقة كصورة PNG عالية الدقة</button>
+    </div>
+  </div>
+
+  <!-- PRIVATE GITHUB GIST CLOUD SYNC MODAL (V11.0) -->
+  <div class="modal-overlay" id="cloudSyncModal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:8px;">
+        <h3>☁️ المزامنة السحابية (GitHub Secret Gist)</h3>
+        <button class="icon-btn" id="closeCloudModalBtn">✕</button>
+      </div>
+
+      <div class="cloud-status-banner" id="cloudModalStatusBox">غير مربوط بعد</div>
+
+      <label class="field-label" for="cloudTokenInput">🔑 رمز الوصول الشخصي (GitHub Personal Access Token — بصلاحية <code>gist</code> فقط):</label>
+      <div class="cloud-token-row">
+        <input type="password" class="input-control ltr-isolate" id="cloudTokenInput" placeholder="ghp_xxxxxxxxxxxxxxxxxxxx" autocomplete="off" />
+        <button type="button" class="icon-btn" id="cloudToggleTokenVisBtn" title="إظهار / إخفاء الرمز">👁️</button>
+      </div>
+      <div style="font-size:11.5px; color:var(--text-muted); margin:-4px 0 11px;">
+        🔒 يُحفظ التوكن محلياً على جهازك فقط ولا يُصدّر أبداً في النسخ الاحتياطية أو ملفات المشاركة النظيفة.
+      </div>
+
+      <label class="field-label" for="cloudGistIdInput">🆔 معرّف الـ Secret Gist (اختياري — يُكتشف تلقائياً على جهازك الثاني):</label>
+      <input type="text" class="input-control ltr-isolate" id="cloudGistIdInput" placeholder="اتركه فارغاً للاكتشاف أو الإنشاء التلقائي" style="width:100%; margin-bottom:5px; font-family:monospace; font-size:12.5px;" />
+      <div id="cloudGistIdDisplay" style="font-size:11.2px; color:var(--text-muted); margin-bottom:12px;"></div>
+
+      <div style="display:flex; flex-direction:column; gap:7px; margin-bottom:13px;">
+        <label class="check-pill" style="padding:7px 10px; font-size:12.4px;">
+          <input type="checkbox" id="optCloudAutoSync" checked />
+          <span>⚡ تفعيل المزامنة التلقائية (تتزامن فور عودة الإنترنت أيضاً)</span>
+        </label>
+        <label class="check-pill" style="padding:7px 10px; font-size:12.4px;">
+          <input type="checkbox" id="optCloudSyncOnOpen" checked />
+          <span>🚀 مزامنة تلقائية ذكية عند فتح المنصة</span>
+        </label>
+        <label class="check-pill" style="padding:7px 10px; font-size:12.4px;">
+          <input type="checkbox" id="optCloudSyncOnSession" checked />
+          <span>💾 مزامنة تلقائية بعد إنهاء كل جلسة أو قصة أو نقطة حفظ Anki</span>
+        </label>
+        <label class="check-pill" style="padding:7px 10px; font-size:12.4px;">
+          <input type="checkbox" id="optCloudIncludeCovers" checked />
+          <span>🖼️ تضمين الأغلفة المخصصة للقصص في المزامنة السحابية</span>
+        </label>
+      </div>
+
+      <button type="button" class="btn btn-primary" id="cloudModalSyncNowBtn" style="width:100%; margin-bottom:8px;">☁️ مزامنة ذكية الآن (حفظ وربط)</button>
+
+      <div style="display:flex; gap:7px; flex-wrap:wrap; margin-bottom:6px;">
+        <button type="button" class="btn btn-secondary btn-sm" id="cloudForcePushBtn" style="flex:1;">⬆️ رفع نسختي للسحابة</button>
+        <button type="button" class="btn btn-secondary btn-sm" id="cloudForcePullBtn" style="flex:1;">⬇️ سحب نسخة السحابة</button>
+        <button type="button" class="btn btn-danger-soft btn-sm" id="cloudDisconnectBtn" style="display:none;">فصل</button>
+      </div>
+
+      <button type="button" class="btn btn-secondary btn-sm" id="cloudGuideToggleBtn" style="width:100%; margin-top:6px;">📖 خطوات إنشاء رمز GitHub المجاني في دقيقتين ▾</button>
+      <div class="cloud-guide-box" id="cloudGuideBody" style="display:none;">
+        <strong>خطوات الإعداد مرة واحدة فقط (مجاني 100%):</strong>
+        <ol>
+          <li>افتح <code>github.com</code> وأنشئ حساباً مجانياً (أو سجّل دخولك).</li>
+          <li>اذهب إلى: <strong>Settings</strong> ← في أسفل القائمة اليسرى <strong>Developer settings</strong> ← <strong>Personal access tokens</strong> ← <strong>Tokens (classic)</strong>.</li>
+          <li>اضغط <strong>Generate new token (classic)</strong>، واكتب اسماً مثل <code>LeseBruecke</code>، واختر مدة <strong>No expiration</strong> (أو سنة).</li>
+          <li>فعّل علامة صح واحدة فقط على خيار <code>gist</code> (لا تفعّل أي صلاحية أخرى للأمان التام)، ثم اضغط <strong>Generate token</strong>.</li>
+          <li>انسخ الرمز الذي يبدأ بـ <code>ghp_...</code> والصقه في الخانة بالأعلى على <strong>الموبايل واللاب</strong> واضغط <strong>☁️ مزامنة ذكية الآن</strong> — سيتعرّف الجهاز الثاني على ملفك السري تلقائياً!</li>
+        </ol>
+      </div>
+    </div>
+  </div>
+
+  <!-- MP3 EXPORT & OFFLINE AUDIO ATTACHMENT MODAL (V5.1) -->
+  <div class="modal-overlay" id="mp3Modal">
+    <div class="modal-box">
+      <div class="panel-header" style="margin-bottom:8px;">
+        <h3>🎵 تصدير وإرفاق الصوت (MP3)</h3>
+        <button class="icon-btn" id="closeMp3ModalBtn">✕</button>
+      </div>
+      <div id="mp3ModalStoryTitle" style="font-size:13px; color:var(--accent); font-weight:700; margin-bottom:14px;"></div>
+
+      <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:14px; padding:14px; margin-bottom:14px;">
+        <strong style="display:block; font-size:14.2px; margin-bottom:6px;">⬇️ تصدير النص الألماني المسموع كملف MP3</strong>
+        <p style="margin:0 0 10px; font-size:12.6px; color:var(--text-secondary); line-height:1.55;">
+          يولّد ملف <code>.mp3</code> حقيقي عبر <strong>5 خوادم صوت ألمانية متعاقبة تلقائياً</strong> مع دمج نظيف لإطارات الصوت (يتطلب إنترنت لحظة التصدير فقط، ثم يعمل 100% أوفلاين).
+        </p>
+        <div style="margin-bottom:10px;">
+          <label class="field-label" for="mp3VoiceSelect">اختر الصوت الألماني للـ MP3:</label>
+          <select class="select-control" id="mp3VoiceSelect" style="width:100%;">
+            <option value="google_de" selected>🎙️ Google Deutsch — صوت ألماني طبيعي فائق الوضوح (موصى به)</option>
+            <option value="neural_f">🎙️ Neural DE (أنثوي) — نبرة عصرية واضحة (تبديل تلقائي عند الحاجة)</option>
+            <option value="neural_m">🎙️ Neural DE (ذكري) — صوت عميق هادئ (تبديل تلقائي عند الحاجة)</option>
+          </select>
+        </div>
+        <label class="check-pill" style="margin-bottom:11px; padding:7px 10px; font-size:12.4px;">
+          <input type="checkbox" id="mp3AutoAttachCb" checked />
+          <span>💾 حفظ ملف الـ MP3 تلقائياً داخل المنصة للاستماع أوفلاين لاحقاً</span>
+        </label>
+        <button class="btn btn-primary" id="mp3GenerateDownloadBtn" style="width:100%;">⬇️ توليد وتحميل ملف MP3 الآن</button>
+
+        <div class="mp3-progress-wrap" id="mp3ProgressWrap">
+          <div id="mp3ProgressText" style="font-size:12.4px; font-weight:700; margin-bottom:6px;"></div>
+          <div class="progress-bar-track"><div class="progress-bar-fill" id="mp3ProgressFill" style="width:0%"></div></div>
+        </div>
+
+        <div id="mp3FallbackBox" style="display:none; margin-top:10px; padding:10px 12px; border-radius:11px; background:var(--warning-soft); border:1px solid var(--warning-border); font-size:12.4px; line-height:1.6;">
+          <strong>📡 تعذّر التوليد المباشر (أوفلاين أو حجب من الخادم):</strong><br/>
+          المتصفحات لا تسمح بتسجيل صوت النظام (Web Speech) أوفلاين؛ يمكنك نسخ النص الألماني الصافي بضغطة واحدة وتحويله عبر أداة مجانية ثم إرفاق الـ MP3 بالأسفل:
+          <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:8px;">
+            <button type="button" class="btn btn-secondary btn-sm" id="mp3CopyCleanFallbackBtn">📋 نسخ النص الألماني الصافي</button>
+            <a class="btn btn-info btn-sm" href="https://ttsmp3.com/text-to-speech/German/" target="_blank" rel="noopener noreferrer">🌐 فتح TTSMP3 (ألماني) ↗</a>
+          </div>
+        </div>
+      </div>
+
+      <div style="background:var(--bg-elevated); border:1px solid var(--border-subtle); border-radius:14px; padding:14px;">
+        <strong style="display:block; font-size:14.2px; margin-bottom:6px;">📂 إرفاق ملف MP3 جاهز من جهازك (100% أوفلاين)</strong>
+        <p style="margin:0 0 10px; font-size:12.5px; color:var(--text-secondary);">
+          إذا كان لديك ملف MP3 جاهز للقصة، أرفقه هنا ليُحفظ في قاعدة بيانات المتصفح (IndexedDB) وتستمع إليه أوفلاين بتحكم كامل بالسرعة.
+        </p>
+        <button type="button" class="btn btn-secondary btn-sm" id="mp3AttachFileBtn">📂 اختيار ملف MP3 / صوتي من الجهاز</button>
+        <input type="file" id="mp3AttachFileInput" accept="audio/*,.mp3,.m4a,.wav,.ogg" hidden />
+      </div>
+    </div>
+  </div>
+
+  <!-- DEDICATED PRINT / SAVE-AS-PDF MOUNT (Invisible on Screen, Active during Print!) -->
+  <div id="pdfPrintMount"></div>
+
+  <div class="toast" id="toast"></div>
+
+  <!-- MODULAR CONTENT REGISTRY & STORIES -->
+  <script src="content/registry.js"></script>
+  <script src="content/stories/story-01.js"></script>
+  <script src="content/stories/story-02.js"></script>
+
+  <!-- OFFLINE BUNDLE SOURCES (Enables 1-Click Standalone Single-File HTML Export even on file://) -->
+  <script src="assets/js/bundle-sources.js"></script>
+
+  <!-- CORE PLATFORM ENGINES -->
+  <script src="assets/js/history-nav.js"></script>
+  <script src="assets/js/storage.js"></script>
+  <script src="assets/js/sfx-engine.js"></script>
+  <script src="assets/js/insights-tracker.js"></script>
+  <script src="assets/js/reader-engine.js"></script>
+  <script src="assets/js/audio-reader.js"></script>
+  <script src="assets/js/labs-engine.js"></script>
+  <script src="assets/js/open-tools.js"></script>
+  <script src="assets/js/science-engine.js"></script>
+  <script src="assets/js/flow-engine.js"></script>
+  <script src="assets/js/quiz-engine.js"></script>
+  <script src="assets/js/built-in-anki.js"></script>
+  <script src="assets/js/vocab-vault.js"></script>
+  <script src="assets/js/anki-exporter.js"></script>
+  <script src="assets/js/pdf-exporter.js"></script>
+  <script src="assets/js/html-exporter.js"></script>
+  <script src="assets/js/ai-sync.js"></script>
+  <script src="assets/js/cloud-sync.js"></script>
+  <script src="assets/js/pwa-manager.js"></script>
+  <script src="assets/js/app.js"></script>
+</body>
+</html>
