@@ -1,0 +1,88 @@
+name: LeseBrücke Neural MP3 & Auto-Catalog Builder
+
+on:
+  push:
+    branches: [ main, master ]
+    paths:
+      - 'content/library/**'
+      - 'content/stories/**'
+      - 'assets/**'
+      - 'index.html'
+      - 'scripts/build_library.py'
+  workflow_dispatch:
+    inputs:
+      voice:
+        description: 'Microsoft Neural German Voice'
+        required: true
+        default: 'de-DE-KatjaNeural'
+        type: choice
+        options:
+          - de-DE-KatjaNeural
+          - de-DE-ConradNeural
+          - de-DE-AmalaNeural
+          - de-DE-KillianNeural
+      force_rebuild_audio:
+        description: 'Force regenerate ALL existing MP3 + Karaoke timings'
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency:
+  group: lesebruecke-library-build
+  cancel-in-progress: true
+
+jobs:
+  build-audio-and-catalog:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Microsoft Neural TTS (edge-tts)
+        run: pip install --quiet --upgrade edge-tts
+
+      - name: Build Cloud Catalog, Neural MP3 & Millisecond Karaoke Timings
+        env:
+          INPUT_VOICE: ${{ inputs.voice || 'de-DE-KatjaNeural' }}
+          FORCE_AUDIO: ${{ inputs.force_rebuild_audio || false }}
+        run: |
+          FLAGS="--voice ${INPUT_VOICE} --auto-bump"
+          if [ "${FORCE_AUDIO}" = "true" ]; then
+            FLAGS="${FLAGS} --force-audio"
+          fi
+          python scripts/build_library.py ${FLAGS}
+
+      - name: Commit generated audio, catalog & auto-bumped PWA version
+        id: commit_step
+        run: |
+          git config user.name "LeseBrücke Bot"
+          git config user.email "actions@users.noreply.github.com"
+          git add content/catalog.json content/catalog content/audio version.json sw.js assets/js/pwa-manager.js
+          if git diff --cached --quiet; then
+            echo "pushed=false" >> "$GITHUB_OUTPUT"
+            echo "No changes to commit."
+          else
+            git commit -m "chore(library): auto-generate Neural MP3, karaoke timings & catalog"
+            git push
+            echo "pushed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Trigger GitHub Pages live deployment
+        if: steps.commit_step.outputs.pushed == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          curl -sS -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${GH_TOKEN}" \
+            -H "X-GitHub-Api-Version: 2022-11-28" \
+            "https://api.github.com/repos/${{ github.repository }}/pages/builds" || true
