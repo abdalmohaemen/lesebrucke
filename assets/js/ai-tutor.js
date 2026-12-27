@@ -150,18 +150,84 @@ window.LBAiTutor = (function () {
   }
 
   /* =========================================================
-     PROVIDER 1: GROQ & OPENROUTER (OpenAI-Compatible JSON Mode)
+     PROVIDER 1: GROQ & OPENROUTER (Live /v1/models Discovery -> ZERO 404 EVER!)
      ========================================================= */
-  async function callOpenAiCompatible(provider, key, systemPrompt, userPrompt, temperature, onProgress, diag) {
+  const GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models";
+  const OPENROUTER_MODELS_URL = "https://openrouter.ai/api/v1/models";
+  let discoveredModelsCache = { provider: "", list: [] };
+
+  function isUsableChatModelId(id) {
+    const low = String(id || "").toLowerCase();
+    if (!low) return false;
+    const blocked = [
+      "whisper", "tts", "orpheus", "playai", "guard", "safeguard", "prompt-guard",
+      "embed", "rerank", "moderation", "transcribe", "speech", "audio", "image", "flux", "dall-e"
+    ];
+    return !blocked.some((b) => low.includes(b));
+  }
+
+  function rankDiscoveredChatModel(id, isGroq) {
+    const low = String(id || "").toLowerCase();
+    let score = 50;
+    if (!isGroq && !low.endsWith(":free") && low !== "openrouter/free") score -= 60;
+    if (low.includes("llama-3.3-70b") || low.includes("llama-4-maverick") || low.includes("gpt-oss-120b") || low.includes("kimi-k2")) score += 45;
+    else if (low.includes("qwen") && (low.includes("32b") || low.includes("72b") || low.includes("235b"))) score += 42;
+    else if (low.includes("llama-4-scout") || low.includes("70b") || low.includes("deepseek")) score += 38;
+    else if (low.includes("gpt-oss-20b") || low.includes("qwen") || low.includes("gemma")) score += 28;
+    else if (low.includes("llama-3.1-8b") || low.includes("instant")) score += 24;
+    else if (low.includes("compound")) score += 10;
+    if (low.includes("preview") || low.includes("exp")) score -= 3;
+    return score;
+  }
+
+  function populateDiscoveredModelsDropdown(modelsList) {
+    const sel = document.getElementById("aiTutorModelSelect");
+    if (!sel || !Array.isArray(modelsList) || !modelsList.length) return;
+    const prevVal = cfg.model || sel.value || "auto";
+    const topModels = modelsList.slice(0, 8);
+    sel.innerHTML = `<option value="auto">⚡ تلقائي — يختار الأسرع والأفضل لمفتاحك تلقائياً (موصى به)</option>` +
+      topModels.map((m) => `<option value="${esc(m)}">🤖 ${esc(m)}</option>`).join("");
+    sel.value = Array.from(sel.options).some((o) => o.value === prevVal) ? prevVal : "auto";
+  }
+
+  async function discoverOpenAiCompatibleModels(provider, key, diag) {
+    const isGroq = provider === "groq";
+    const modelsUrl = isGroq ? GROQ_MODELS_URL : OPENROUTER_MODELS_URL;
+    const headers = { "Authorization": `Bearer ${key}` };
+    const r = await safeFetch(modelsUrl, { method: "GET", headers }, 10000);
+    if (!r.ok) {
+      diag.push(`${provider}/models: ${r.detail}`);
+      return [];
+    }
+    if (!r.res.ok) {
+      let detail = "";
+      try { const j = await r.res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
+      diag.push(`${provider}/models: HTTP ${r.res.status} (${r.sec}s) ${detail.slice(0, 80)}`);
+      if (r.res.status === 401 || r.res.status === 403) {
+        throw new Error(`المفتاح غير مقبول (${r.res.status}) — تأكّد من نسخه كاملاً.`);
+      }
+      return [];
+    }
+    try {
+      const data = await r.res.json();
+      const rawArr = Array.isArray(data && data.data) ? data.data : [];
+      const usable = rawArr
+        .filter((m) => m && m.id && (m.active !== false) && isUsableChatModelId(m.id))
+        .map((m) => String(m.id));
+      usable.sort((a, b) => rankDiscoveredChatModel(b, isGroq) - rankDiscoveredChatModel(a, isGroq));
+      diag.push(`${provider}/models: HTTP 200 (${r.sec}s, ${usable.length} active: ${usable.slice(0, 5).join(", ")})`);
+      discoveredModelsCache = { provider, list: usable };
+      populateDiscoveredModelsDropdown(usable);
+      return usable;
+    } catch (e) {
+      diag.push(`${provider}/models: parse error`);
+      return [];
+    }
+  }
+
+  async function callOpenAiCompatible(provider, key, systemPrompt, userPrompt, temperature, onProgress, diag, isPing) {
     const isGroq = provider === "groq";
     const endpoint = isGroq ? GROQ_CHAT_URL : OPENROUTER_CHAT_URL;
-    const defaultModels = isGroq
-      ? ["llama-3.3-70b-versatile", "meta-llama/llama-4-scout-17b-16e-instruct", "llama-3.1-8b-instant"]
-      : ["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free", "google/gemini-2.0-flash-exp:free"];
-
-    const chosen = (cfg.model && cfg.model !== "auto" && !cfg.model.startsWith("gemini-")) ? cfg.model : "";
-    const models = Array.from(new Set([cfg.workingProvider === provider ? cfg.workingModel : "", chosen, ...defaultModels].filter(Boolean)));
-
     const headers = {
       "Content-Type": "application/json",
       "Authorization": `Bearer ${key}`
@@ -171,21 +237,55 @@ window.LBAiTutor = (function () {
       headers["X-Title"] = "LeseBruecke";
     }
 
-    let lastErrMsg = "";
-    for (let i = 0; i < models.length; i++) {
-      const m = models[i];
-      if (onProgress) onProgress(`⏳ يتصل بـ ${providerLabelAr(provider)} (${m})...`);
+    const chosen = (cfg.model && cfg.model !== "auto" && !cfg.model.startsWith("gemini-")) ? cfg.model : "";
+    let liveList = (discoveredModelsCache.provider === provider && discoveredModelsCache.list.length && !isPing)
+      ? discoveredModelsCache.list
+      : [];
+
+    // ALWAYS discover active permitted models from Groq/OpenRouter when testing OR when no working model is cached!
+    if (isPing || !cfg.workingModel || cfg.workingProvider !== provider || !liveList.length) {
+      if (onProgress) onProgress(`🔎 يقرأ قائمة النماذج الفعّالة على حسابك في ${providerLabelAr(provider)}...`);
+      liveList = await discoverOpenAiCompatibleModels(provider, key, diag);
+    }
+
+    const fallbackStatic = isGroq
+      ? ["llama-3.1-8b-instant", "qwen/qwen3-32b", "openai/gpt-oss-120b", "openai/gpt-oss-20b", "llama-3.3-70b-versatile"]
+      : ["openrouter/free", "meta-llama/llama-3.3-70b-instruct:free"];
+
+    const candidates = Array.from(new Set([
+      (cfg.workingProvider === provider && cfg.workingModel && (!liveList.length || liveList.includes(cfg.workingModel))) ? cfg.workingModel : "",
+      chosen,
+      ...liveList.slice(0, 6),
+      ...fallbackStatic
+    ].filter(Boolean))).slice(0, 7);
+
+    const postOnce = async (modelId, useJsonMode) => {
       const bodyObj = {
-        model: m,
+        model: modelId,
         temperature,
         messages: [
-          { role: "system", content: systemPrompt + "\nReturn ONLY valid JSON." },
+          { role: "system", content: systemPrompt + "\nIMPORTANT: Return ONLY valid JSON with no markdown or extra text." },
           { role: "user", content: userPrompt }
         ]
       };
-      if (isGroq) bodyObj.response_format = { type: "json_object" };
+      if (useJsonMode) bodyObj.response_format = { type: "json_object" };
+      return await safeFetch(endpoint, { method: "POST", headers, body: JSON.stringify(bodyObj) }, 22000);
+    };
 
-      const r = await safeFetch(endpoint, { method: "POST", headers, body: JSON.stringify(bodyObj) }, 22000);
+    let lastErrMsg = "";
+    for (let i = 0; i < candidates.length; i++) {
+      const m = candidates[i];
+      if (onProgress) onProgress(`⏳ يتصل بنموذج ${m} (${i + 1}/${candidates.length})...`);
+
+      let r = await postOnce(m, isGroq);
+      // If a model rejects response_format: json_object with 400, seamlessly retry without response_format!
+      if (r.ok && r.res.status === 400 && isGroq) {
+        let d400 = "";
+        try { const j = await r.res.json(); d400 = (j.error && j.error.message) || ""; } catch (e) {}
+        diag.push(`${provider}/${m}: HTTP 400 (${d400.slice(0, 65)}) -> retrying plain JSON`);
+        r = await postOnce(m, false);
+      }
+
       if (!r.ok) {
         diag.push(`${provider}/${m}: ${r.detail}`);
         lastErrMsg = r.isTimeout ? "تأخّر الخادم في الرد — جرّب مرة أخرى." : "تعذّر الوصول للخادم من المتصفح — تحقّق من الإنترنت.";
@@ -194,8 +294,10 @@ window.LBAiTutor = (function () {
       if (r.res.ok) {
         const data = await r.res.json();
         const text = (data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content) || "";
+        // Strip <think>...</think> blocks if Qwen/DeepSeek reasoning model emits them!
+        const cleanText = String(text).replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
         diag.push(`${provider}/${m}: OK (${r.sec}s)`);
-        return { ok: true, provider, api: "chat", modelName: m, rawText: text, sec: r.sec };
+        return { ok: true, provider, api: "chat", modelName: m, rawText: cleanText, sec: r.sec };
       }
 
       let detail = "";
@@ -206,12 +308,12 @@ window.LBAiTutor = (function () {
         throw new Error(`المفتاح غير مقبول (${r.res.status}) — تأكّد من نسخه كاملاً من ${isGroq ? "console.groq.com/keys" : "openrouter.ai/keys"}.`);
       }
       if (r.res.status === 429) {
-        lastErrMsg = "وصلت للحد المجاني المؤقت — انتظر ثواني وجرّب مرة أخرى.";
+        lastErrMsg = "وصلت للحد المجاني المؤقت لهذا النموذج — يجرّب النموذج التالي...";
         continue;
       }
       lastErrMsg = `خطأ من ${provider} (HTTP ${r.res.status})`;
     }
-    throw new Error(lastErrMsg || `تعذّر الاتصال بـ ${provider}.`);
+    throw new Error(lastErrMsg || `تعذّر الاتصال بـ ${provider} (راجع تفاصيل الفحص الفني بالأسفل).`);
   }
 
   /* =========================================================
@@ -419,7 +521,7 @@ window.LBAiTutor = (function () {
     const startedAt = performance.now();
     try {
       const winner = (provider === "groq" || provider === "openrouter")
-        ? await callOpenAiCompatible(provider, key, systemPrompt, userPrompt, temperature, onProgress, diag)
+        ? await callOpenAiCompatible(provider, key, systemPrompt, userPrompt, temperature, onProgress, diag, isPing)
         : await callGeminiProvider(key, systemPrompt, userPrompt, temperature, onProgress, diag, isPing);
 
       cfg.workingProvider = winner.provider;

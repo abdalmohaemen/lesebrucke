@@ -2108,3 +2108,40 @@ body.focus-mode .writing-lab-shell {
     grid-template-columns: 1fr;
   }
 }
+
+
+/* V13.6 Optional Home Dashboard & Quests Toggle (Below Stories Grid!) */
+.home-widgets-toggle-bar {
+  margin-top: 22px;
+  display: flex;
+  justify-content: center;
+}
+
+.home-widgets-toggle-btn {
+  width: 100%;
+  padding: 11px 16px;
+  border-radius: 14px;
+  background: var(--bg-card);
+  border: 1px dashed var(--border-strong);
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 700;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  transition: border-color 0.18s ease, color 0.18s ease, background 0.18s ease;
+}
+
+.home-widgets-toggle-btn:hover,
+.home-widgets-toggle-btn.is-open {
+  border-style: solid;
+  border-color: var(--accent-border);
+  color: var(--text-primary);
+  background: var(--bg-elevated);
+}
+
+.home-optional-widgets {
+  margin-top: 14px;
+  animation: fadeSlide 0.24s var(--ease-spring);
+}

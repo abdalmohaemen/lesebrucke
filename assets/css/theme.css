@@ -552,16 +552,22 @@ body.true-fullscreen .reader-paper {
   width: min(340px, 86vw);
   background: var(--bg-elevated);
   border-left: 1px solid var(--border-strong);
-  box-shadow: -20px 0 60px rgba(0, 0, 0, 0.72);
+  box-shadow: none;
   display: flex;
   flex-direction: column;
-  transform: translateX(104%);
-  transition: transform 0.3s var(--ease-spring);
+  transform: translateX(106%);
+  visibility: hidden;
+  pointer-events: none;
+  transition: transform 0.3s var(--ease-spring), visibility 0s linear 0.3s, box-shadow 0.25s ease;
   overscroll-behavior: contain;
 }
 
 .shelf-drawer.open {
   transform: translateX(0);
+  visibility: visible;
+  pointer-events: auto;
+  box-shadow: -14px 0 38px rgba(0, 0, 0, 0.42);
+  transition: transform 0.3s var(--ease-spring), visibility 0s linear 0s, box-shadow 0.25s ease;
 }
 
 .shelf-header {
@@ -1480,8 +1486,10 @@ body.true-fullscreen .autopilot-bar {
   justify-content: space-between;
   gap: 10px;
   opacity: 0;
+  visibility: hidden;
   pointer-events: none;
-  transition: transform 0.3s var(--ease-spring), opacity 0.22s ease;
+  box-shadow: none;
+  transition: transform 0.3s var(--ease-spring), opacity 0.22s ease, visibility 0s linear 0.3s;
 }
 
 body.theme-light .pwa-update-banner,
@@ -1492,7 +1500,10 @@ body.theme-sepia .pwa-update-banner {
 .pwa-update-banner.open {
   transform: translateX(-50%) translateY(0);
   opacity: 1;
+  visibility: visible;
   pointer-events: auto;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.48);
+  transition: transform 0.3s var(--ease-spring), opacity 0.22s ease, visibility 0s linear 0s;
 }
 
 .pwa-update-text {

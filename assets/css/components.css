@@ -3411,3 +3411,186 @@ body.kb-open .side-dot-shell {
   max-width: 145px;
   cursor: pointer;
 }
+
+
+/* =========================================================
+   V13.6 FLAGSHIP 3-TIER AUDIO PLAYER DOCK (ZERO OVERLAP, ZERO BLEED)
+   ========================================================= */
+.audio-dock {
+  bottom: max(12px, env(safe-area-inset-bottom));
+  width: min(520px, calc(100vw - 20px));
+  border-radius: 22px;
+  padding: 11px 14px 12px;
+  visibility: hidden;
+  box-shadow: none;
+  border: 1px solid var(--border-strong);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, visibility 0s linear 0.28s;
+}
+
+.audio-dock.open {
+  visibility: visible;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+  transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease, visibility 0s linear 0s;
+}
+
+body.theme-light .audio-dock.open,
+body.theme-sepia .audio-dock.open {
+  box-shadow: 0 10px 28px rgba(40, 32, 20, 0.14);
+}
+
+.audio-dock-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 9px;
+}
+
+.audio-dock-top-main {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  flex: 1;
+}
+
+.audio-progress-pill {
+  font-size: 11.6px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+.audio-close-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: all 0.16s ease;
+}
+
+.audio-close-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--accent-border);
+}
+
+.audio-progress-track {
+  height: 6px;
+  background: var(--bg-elevated);
+  border-radius: 999px;
+  overflow: hidden;
+  margin-bottom: 10px;
+  cursor: pointer;
+}
+
+.audio-dock-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.audio-transport {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-shrink: 0;
+}
+
+.audio-utils {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.audio-btn {
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  display: grid;
+  place-items: center;
+  font-size: 13.5px;
+  font-weight: 800;
+  flex-shrink: 0;
+}
+
+.audio-btn.primary {
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #fff;
+  box-shadow: 0 6px 18px var(--accent-glow);
+}
+
+.audio-speed-chip {
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+  font-size: 12.6px;
+  font-weight: 800;
+  color: var(--text-primary);
+  direction: ltr;
+  flex-shrink: 0;
+}
+
+.mp3-voice-select {
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 11.6px;
+  font-weight: 700;
+  max-width: 155px;
+  flex-shrink: 0;
+  cursor: pointer;
+}
+
+.audio-settings-popover .mp3-attached-bar {
+  margin-bottom: 2px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-subtle);
+}
+
+@media (max-width: 440px) {
+  .audio-dock {
+    padding: 10px 12px 11px;
+  }
+  .audio-btn {
+    width: 34px;
+    height: 34px;
+    border-radius: 11px;
+  }
+  .audio-btn.primary {
+    width: 42px;
+    height: 42px;
+  }
+  .audio-speed-chip {
+    height: 34px;
+    padding: 0 9px;
+    font-size: 12px;
+  }
+  .mp3-voice-select {
+    max-width: 132px;
+    font-size: 11.2px;
+  }
+}

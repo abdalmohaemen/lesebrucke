@@ -41,6 +41,16 @@ window.LBApp = (function () {
     document.body.classList.toggle("custom-word-tap", s.longPressAction !== "off" && s.tapTranslatePlain !== false);
     document.body.classList.toggle("gender-lens-on", !!s.genderLens);
     if (window.LBPwa && window.LBPwa.syncThemeColorMeta) window.LBPwa.syncThemeColorMeta(theme);
+    const showWidgets = !!s.showHomeWidgets;
+    const widgetsWrap = document.getElementById("homeOptionalWidgets");
+    if (widgetsWrap) widgetsWrap.style.display = showWidgets ? "block" : "none";
+    const widgetsBtn = document.getElementById("toggleHomeWidgetsBtn");
+    if (widgetsBtn) {
+      widgetsBtn.classList.toggle("is-open", showWidgets);
+      widgetsBtn.innerHTML = showWidgets
+        ? `<span>📊 إخفاء لوحة الإنجاز والمهام اليومية</span><span class="widgets-chevron">▴</span>`
+        : `<span>📊 إظهار لوحة الإنجاز والمهام اليومية</span><span class="widgets-chevron">▾</span>`;
+    }
 
     const isLightFamily = theme === "light" || theme === "sepia";
     document.getElementById("themeToggleBtn").innerHTML = isLightFamily ? ICO_MOON : ICO_SUN;
@@ -875,6 +885,8 @@ window.LBApp = (function () {
     if (rwSel) rwSel.value = settings.readerWidth || "normal";
     const hapCb = document.getElementById("optHaptics");
     if (hapCb) hapCb.checked = settings.haptics !== false;
+    const hwCb = document.getElementById("optShowHomeWidgets");
+    if (hwCb) hwCb.checked = !!settings.showHomeWidgets;
     document.querySelectorAll("[data-pick-theme]").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.pickTheme === (settings.theme || "dark"));
     });
@@ -1298,6 +1310,21 @@ window.LBApp = (function () {
       hapCbEl.addEventListener("change", () => {
         window.LBStorage.updateSettings({ haptics: hapCbEl.checked });
         if (hapCbEl.checked && window.LBSfx) window.LBSfx.vibrate(18);
+      });
+    }
+    const hwCbEl = document.getElementById("optShowHomeWidgets");
+    if (hwCbEl) {
+      hwCbEl.addEventListener("change", () => {
+        window.LBStorage.updateSettings({ showHomeWidgets: hwCbEl.checked });
+        applySettings();
+      });
+    }
+    const hwToggleBtn = document.getElementById("toggleHomeWidgetsBtn");
+    if (hwToggleBtn) {
+      hwToggleBtn.addEventListener("click", () => {
+        const cur = !!(window.LBStorage.getState().settings || {}).showHomeWidgets;
+        window.LBStorage.updateSettings({ showHomeWidgets: !cur });
+        applySettings();
       });
     }
 

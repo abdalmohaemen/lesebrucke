@@ -58,6 +58,7 @@ window.LBStorage = (function () {
       audioVoiceURI: "",
       audioAutoScroll: true,
       preferredNeuralVoice: "florian",
+      showHomeWidgets: false,
       simpleMode: false,
       soundEffects: true,
       dailyGoalMin: 15,

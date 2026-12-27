@@ -250,9 +250,12 @@ window.LBAudioReader = (function () {
 
     const playBtn = document.getElementById("audioPlayPauseBtn");
     if (playBtn) {
-      playBtn.textContent = isPlaying && !isPaused ? "⏸" : "▶";
-      playBtn.classList.toggle("playing", isPlaying && !isPaused);
-      playBtn.title = isPlaying && !isPaused ? "إيقاف مؤقت" : "تشغيل القراءة الألمانية";
+      const activePlay = isPlaying && !isPaused;
+      playBtn.innerHTML = activePlay
+        ? `<svg class="ui-ico" viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><rect x="6" y="4" width="4" height="16" rx="1.2"/><rect x="14" y="4" width="4" height="16" rx="1.2"/></svg>`
+        : `<svg class="ui-ico" viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><polygon points="7 4 20 12 7 20 7 4"/></svg>`;
+      playBtn.classList.toggle("playing", activePlay);
+      playBtn.title = activePlay ? "إيقاف مؤقت" : "تشغيل القراءة الألمانية";
     }
 
     const speedBtn = document.getElementById("audioSpeedBtn");
@@ -633,6 +636,24 @@ window.LBAudioReader = (function () {
     }
 
     document.getElementById("audioPlayPauseBtn").addEventListener("click", togglePlayPause);
+    const progTrack = document.getElementById("audioProgressTrack");
+    if (progTrack) {
+      progTrack.addEventListener("click", (e) => {
+        const rect = progTrack.getBoundingClientRect();
+        if (!rect.width) return;
+        const isRtl = getComputedStyle(progTrack).direction === "rtl";
+        const rawRatio = isRtl ? (rect.right - e.clientX) / rect.width : (e.clientX - rect.left) / rect.width;
+        const ratio = Math.max(0, Math.min(1, rawRatio));
+        if (usingAttachedMp3 && audioEl && audioEl.duration > 0) {
+          audioEl.currentTime = ratio * audioEl.duration;
+          loopRepsDone = 0;
+          loopCompletedSentIdx = -1;
+        } else if (sentenceQueue.length) {
+          const idx = Math.min(sentenceQueue.length - 1, Math.floor(ratio * sentenceQueue.length));
+          speakSentenceAt(idx);
+        }
+      });
+    }
     document.getElementById("audioPrevBtn").addEventListener("click", () => {
       if (!sentenceQueue.length) buildSentenceQueue();
       loopRepsDone = 0;
@@ -733,7 +754,13 @@ window.LBAudioReader = (function () {
 
     // V5.1 MP3 Export & Offline Attachment Wires
     const openMp3Btn = document.getElementById("audioMp3Btn");
-    if (openMp3Btn) openMp3Btn.addEventListener("click", openMp3Modal);
+    if (openMp3Btn) {
+      openMp3Btn.addEventListener("click", () => {
+        const pop = document.getElementById("audioSettingsPopover");
+        if (pop) pop.classList.remove("open");
+        openMp3Modal();
+      });
+    }
     const tbMp3Btn = document.getElementById("toolbarMp3Btn");
     if (tbMp3Btn) tbMp3Btn.addEventListener("click", openMp3Modal);
 

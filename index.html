@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png" />
-  <title>LeseBrücke V13.5 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
+  <title>LeseBrücke V13.6 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
   <link rel="stylesheet" href="assets/css/theme.css" />
   <link rel="stylesheet" href="assets/css/reader.css" />
   <link rel="stylesheet" href="assets/css/components.css" />
@@ -85,7 +85,7 @@
           <div class="brand-mark">LB</div>
           <div class="brand-text">
             <h1>LeseBrücke</h1>
-            <span class="brand-ver ltr-isolate">V13.5</span>
+            <span class="brand-ver ltr-isolate">V13.6</span>
           </div>
         </div>
       </div>
@@ -142,24 +142,14 @@
   <main class="main-container">
     <!-- VIEW 1: LIBRARY -->
     <section class="view-section active" id="view-library">
-      <div class="insights-dashboard" id="insightsDashboard"></div>
-
-      <div id="dailyQuestsSlot"></div>
-      <div id="decayRadarSlot"></div>
-      <div id="homeFlowSlot"></div>
-
-      <div class="home-smart-row" id="homeSmartRow"></div>
-
-      <div id="randomSuggestionSlot"></div>
-
       <div class="library-cat-bar" id="libraryCatBar" style="display:none;">
         <span id="libraryCatLabel" style="font-size:13.5px; font-weight:700;"></span>
         <button class="btn btn-secondary btn-sm" id="clearCatFilterBtn">عرض كل النصوص</button>
       </div>
 
       <div class="library-filter-strip">
-        <input type="search" class="input-control" id="libSearchInput" placeholder="ابحث في القصص..." />
-        <button type="button" class="btn btn-info btn-sm" id="openCloudCatalogBtn" title="تصفح وحمّل القصص وصوتيات Neural MP3 من مستودع GitHub">🌐 المكتبة السحابية</button>
+        <input type="search" class="input-control" id="libSearchInput" placeholder="ابحث في النصوص..." />
+        <button type="button" class="btn btn-info btn-sm" id="openCloudCatalogBtn" title="تصفح وحمّل القصص والأصوات HD من مستودع GitHub">🌐 المكتبة</button>
         <select class="select-control" id="libLevelFilter"><option value="all">كل المستويات</option></select>
         <select class="select-control" id="libStatusFilter">
           <option value="unread" selected>غير المقروءة والجارية</option>
@@ -171,6 +161,23 @@
       </div>
 
       <div class="stories-grid" id="storiesGrid"></div>
+
+      <!-- OPTIONAL HOME DASHBOARD & DAILY QUESTS (BELOW STORIES — ZERO FRICTION!) -->
+      <div class="home-widgets-toggle-bar">
+        <button type="button" class="home-widgets-toggle-btn" id="toggleHomeWidgetsBtn">
+          <span>📊 إظهار لوحة الإنجاز والمهام اليومية</span>
+          <span class="widgets-chevron">▾</span>
+        </button>
+      </div>
+
+      <div class="home-optional-widgets" id="homeOptionalWidgets" style="display:none;">
+        <div class="insights-dashboard" id="insightsDashboard"></div>
+        <div id="dailyQuestsSlot"></div>
+        <div id="decayRadarSlot"></div>
+        <div id="homeFlowSlot"></div>
+        <div class="home-smart-row" id="homeSmartRow"></div>
+        <div id="randomSuggestionSlot"></div>
+      </div>
     </section>
 
     <!-- VIEW 2: READER -->
@@ -688,7 +695,7 @@
     </button>
   </nav>
 
-  <!-- FLOATING INTERACTIVE GERMAN AUDIO READER DOCK -->
+  <!-- FLAGSHIP INTERACTIVE GERMAN AUDIO PLAYER DOCK (V13.6 — Zero Overlap, Native 3-Tier Layout) -->
   <div class="audio-dock" id="audioPlayerDock" role="region" aria-label="مشغّل القراءة الصوتية التفاعلية">
     <div class="audio-settings-popover" id="audioMirrorPopover">
       <div style="font-size:13px; font-weight:800; color:var(--accent);">🎙️ مرآة النطق للجملة الحالية</div>
@@ -696,11 +703,20 @@
     </div>
 
     <div class="audio-settings-popover" id="audioSettingsPopover">
+      <div class="mp3-attached-bar" id="mp3AttachedBar">
+        <span id="mp3AttachedName" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.6px; font-weight:700;"></span>
+        <div style="display:flex; gap:6px; align-items:center; flex-shrink:0;">
+          <button type="button" class="btn btn-secondary btn-sm" id="mp3SwitchSourceBtn" style="padding:4px 9px; font-size:11.4px;">تبديل المصدر</button>
+          <button type="button" class="btn btn-danger-soft btn-sm" id="mp3DeleteAttachedBtn" style="padding:4px 8px; font-size:11.4px;" title="حذف الصوت المحفوظ محلياً">حذف</button>
+        </div>
+      </div>
+
       <div>
-        <label class="field-label" for="audioVoiceSelect">🎙️ اختيار الصوت الألماني (الألمانية فقط):</label>
+        <label class="field-label" for="audioVoiceSelect">🎙️ صوت المتصفح الاحتياطي (الألمانية):</label>
         <select class="select-control" id="audioVoiceSelect" style="width:100%;"></select>
         <div id="audioVoiceHint" style="display:none; margin-top:6px; font-size:11.8px; color:var(--warning); line-height:1.5;"></div>
       </div>
+
       <div>
         <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:4px;">
           <label class="field-label" for="audioSpeedRange" style="margin:0;">⚡ سرعة النطق:</label>
@@ -708,45 +724,55 @@
         </div>
         <input type="range" id="audioSpeedRange" min="0.5" max="1.5" step="0.05" value="0.9" style="width:100%; accent-color:var(--accent);" />
       </div>
-      <label class="check-pill" style="padding:7px 10px; font-size:12.5px;">
+
+      <label class="check-pill" style="padding:7px 10px; font-size:12.4px;">
         <input type="checkbox" id="audioAutoScrollCb" checked />
         <span>📜 تمرير تلقائي ناعم مع الكلمة المنطوقة</span>
       </label>
+
+      <button type="button" class="btn btn-secondary btn-sm" id="audioMp3Btn" style="width:100%; justify-content:center;">🎵 إرفاق أو تصدير ملف MP3 يدوياً</button>
     </div>
 
-    <div class="mp3-attached-bar" id="mp3AttachedBar">
-      <span id="mp3AttachedName" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.4px;"></span>
-      <div style="display:flex; gap:5px; align-items:center; flex-wrap:nowrap;">
+    <!-- ROW 1: Clean Top Info & Voice Selector + Pinned Close Button -->
+    <div class="audio-dock-top">
+      <div class="audio-dock-top-main">
         <select id="dockNeuralVoiceSelect" class="mp3-voice-select" style="display:none;" title="اختر الصوت الألماني الطبيعي"></select>
-        <button type="button" class="btn btn-info btn-sm" id="mp3DownloadCloudNeuralBtn" style="display:none; padding:3px 9px; font-size:11.2px;">⬇️ تحميل HD</button>
-        <button type="button" class="btn btn-secondary btn-sm" id="mp3SwitchSourceBtn" style="padding:3px 8px; font-size:11.2px;">🎵 MP3</button>
-        <button type="button" class="btn btn-danger-soft btn-sm" id="mp3DeleteAttachedBtn" style="padding:3px 7px; font-size:11.2px;" title="حذف الـ MP3 المرفق">🗑️</button>
+        <button type="button" class="btn btn-info btn-sm" id="mp3DownloadCloudNeuralBtn" style="display:none; padding:4px 10px; font-size:11.5px; border-radius:999px;">⬇️ تحميل صوت HD</button>
+        <span class="audio-progress-pill" id="audioProgressText">جاهز للقراءة</span>
       </div>
+      <button type="button" class="audio-close-btn" id="audioCloseBtn" title="إغلاق المشغّل" aria-label="إغلاق">
+        <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+      </button>
     </div>
 
-    <div class="audio-progress-track">
+    <!-- ROW 2: Interactive Full-Width Progress Scrubber -->
+    <div class="audio-progress-track" id="audioProgressTrack" title="اضغط للانتقال في الصوت">
       <div class="audio-progress-fill" id="audioProgressFill"></div>
     </div>
 
-    <div class="audio-dock-row">
+    <!-- ROW 3: Clean Spacious Transport + Secondary Controls (Zero Overlap!) -->
+    <div class="audio-dock-controls">
       <div class="audio-transport">
-        <button class="audio-btn" id="audioPrevBtn" title="الجملة السابقة">⏮</button>
-        <button class="audio-btn primary" id="audioPlayPauseBtn" title="تشغيل / إيقاف مؤقت">▶</button>
-        <button class="audio-btn" id="audioNextBtn" title="الجملة التالية">⏭</button>
+        <button type="button" class="audio-btn" id="audioPrevBtn" title="الجملة السابقة" aria-label="السابقة">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" y1="5" x2="19" y2="19"/></svg>
+        </button>
+        <button type="button" class="audio-btn primary" id="audioPlayPauseBtn" title="تشغيل / إيقاف مؤقت" aria-label="تشغيل">
+          <svg class="ui-ico" viewBox="0 0 24 24" style="fill:currentColor;stroke:none;"><polygon points="7 4 20 12 7 20 7 4"/></svg>
+        </button>
+        <button type="button" class="audio-btn" id="audioNextBtn" title="الجملة التالية" aria-label="التالية">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" y1="19" x2="5" y2="5"/></svg>
+        </button>
       </div>
 
-      <div class="audio-meta-col">
-        <span class="audio-meta-title">🎧 قراءة ألمانية تفاعلية</span>
-        <span class="audio-meta-sub" id="audioProgressText">جاهز للقراءة</span>
-      </div>
-
-      <div class="audio-transport">
-        <button class="audio-speed-chip" id="audioSpeedBtn" title="تغيير سرعة القراءة">0.9x</button>
-        <button class="audio-btn" id="audioRepeatBtn" title="تكرار الجملة الحالية للتدريب">🔁</button>
-        <button class="audio-btn" id="audioMirrorBtn" title="مرآة النطق: سجّل صوتك وقارنه بالمحرّك">🎙️</button>
-        <button class="audio-btn" id="audioMp3Btn" title="تصدير أو إرفاق ملف MP3">🎵</button>
-        <button class="audio-btn" id="audioOptBtn" title="اختيار الصوت وإعدادات القراءة">🎛️</button>
-        <button class="audio-btn" id="audioCloseBtn" title="إغلاق المشغّل">✕</button>
+      <div class="audio-utils">
+        <button type="button" class="audio-speed-chip" id="audioSpeedBtn" title="تغيير سرعة القراءة">0.9x</button>
+        <button type="button" class="audio-btn" id="audioRepeatBtn" title="تكرار الجملة (3× / 5× / ∞)" aria-label="تكرار">🔁</button>
+        <button type="button" class="audio-btn" id="audioMirrorBtn" title="مرآة النطق والترديد" aria-label="مرآة النطق">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><path d="M12 1a3 3 0 0 0-3 3v8a3 3 0 0 0 6 0V4a3 3 0 0 0-3-3z"/><path d="M19 10v2a7 7 0 0 1-14 0v-2"/><line x1="12" y1="19" x2="12" y2="23"/><line x1="8" y1="23" x2="16" y2="23"/></svg>
+        </button>
+        <button type="button" class="audio-btn" id="audioOptBtn" title="إعدادات الصوت والمصدر" aria-label="إعدادات الصوت">
+          <svg class="ui-ico ui-ico-sm" viewBox="0 0 24 24"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+        </button>
       </div>
     </div>
   </div>
@@ -846,9 +872,14 @@
         </div>
       </div>
 
-      <label class="check-pill" style="margin-bottom:12px;">
+      <label class="check-pill" style="margin-bottom:10px;">
         <input type="checkbox" id="optHaptics" checked />
         <span>📳 اهتزاز لمسي خفيف (Haptics) عند الإجابة الصحيحة والإنجاز</span>
+      </label>
+
+      <label class="check-pill" style="margin-bottom:12px;">
+        <input type="checkbox" id="optShowHomeWidgets" />
+        <span>📊 إظهار لوحة الإنجاز والمهام اليومية أسفل النصوص في الصفحة الرئيسية</span>
       </label>
 
       <div style="margin-bottom:16px;">
@@ -881,7 +912,7 @@
       <div style="background:var(--bg-elevated); border:1px solid var(--success-border); border-radius:13px; padding:11px 13px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <div style="min-width:0; flex:1;">
           <strong style="display:block; font-size:13.2px;">📲 التطبيق والتحديث التلقائي (PWA)</strong>
-          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V13.5.0 • جاهز للعمل أوفلاين</span>
+          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V13.6.0 • جاهز للعمل أوفلاين</span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-success btn-sm" id="settingsInstallPwaBtn" style="display:none;">📲 تثبيت كتطبيق</button>
