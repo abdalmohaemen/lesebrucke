@@ -789,20 +789,62 @@ window.LBAudioReader = (function () {
         if (!story || !window.LBCatalog) return;
         dlNeuralBtn.disabled = true;
         dlNeuralBtn.textContent = "⏳ جارٍ التحميل...";
-        await window.LBCatalog.downloadNeuralAudioForStoryId(story.id);
+        const prefVk = (document.getElementById("dockNeuralVoiceSelect")?.value) || (window.LBStorage.getState().settings || {}).preferredNeuralVoice || "florian";
+        await window.LBCatalog.downloadNeuralAudioForStoryId(story.id, prefVk);
         dlNeuralBtn.disabled = false;
         dlNeuralBtn.textContent = "⬇️ تحميل Neural MP3";
       });
     }
+    const voiceSel = document.getElementById("dockNeuralVoiceSelect");
+    if (voiceSel) {
+      voiceSel.addEventListener("change", async () => {
+        const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+        const chosenKey = voiceSel.value;
+        if (!story || !chosenKey) return;
+        window.LBStorage.updateSettings({ preferredNeuralVoice: chosenKey });
+        const wasPlaying = isPlaying && !isPaused;
+        const resumeSentIdx = currentSentIdx;
+        stopPlayback(false);
+
+        // Try local cache first; if not saved offline yet, download instantly from GitHub!
+        const existingRec = await loadStoryMp3FromDb(story.id, chosenKey);
+        if (existingRec && existingRec.voiceKey === chosenKey) {
+          await refreshAttachedMp3ForCurrentStory(chosenKey);
+          usingAttachedMp3 = true;
+          syncMp3BarUI();
+          window.LBApp.showToast(`🎙️ تم التبديل إلى ${existingRec.labelAr || chosenKey}`);
+          if (wasPlaying) {
+            if (!seekNeuralMp3ToSentence(resumeSentIdx, true)) togglePlayPause();
+          }
+        } else if (window.LBCatalog && window.LBCatalog.downloadNeuralAudioForStoryId) {
+          voiceSel.disabled = true;
+          const ok = await window.LBCatalog.downloadNeuralAudioForStoryId(story.id, chosenKey);
+          voiceSel.disabled = false;
+          if (ok) {
+            await refreshAttachedMp3ForCurrentStory(chosenKey);
+            usingAttachedMp3 = true;
+            syncMp3BarUI();
+            if (wasPlaying) {
+              if (!seekNeuralMp3ToSentence(resumeSentIdx, true)) togglePlayPause();
+            }
+          }
+        }
+      });
+    }
+
     const delMp3Btn = document.getElementById("mp3DeleteAttachedBtn");
     if (delMp3Btn) {
       delMp3Btn.addEventListener("click", async () => {
         const story = window.LBReader.getCurrentStory();
         if (!story) return;
+        const targetKey = (activeMp3Meta && activeMp3Meta.dbKey) || story.id;
         stopPlayback(true);
-        await deleteStoryMp3FromDb(story.id);
-        unloadActiveMp3();
-        window.LBApp.showToast("تم حذف ملف الـ MP3 المرفق بهذه القصة.");
+        await deleteStoryMp3FromDb(targetKey);
+        if (window.LBCatalog && window.LBCatalog.refreshLocalAudioPresence) {
+          await window.LBCatalog.refreshLocalAudioPresence();
+        }
+        await refreshAttachedMp3ForCurrentStory();
+        window.LBApp.showToast("تم حذف هذا الصوت من ذاكرة الجهاز.");
       });
     }
 
@@ -927,7 +969,8 @@ window.LBAudioReader = (function () {
   const AUDIO_STORE = "story_mp3";
   let audioEl = null;
   let activeMp3Url = null;
-  let activeMp3Meta = null; // { storyId, fileName, sizeBytes }
+  let activeMp3Meta = null; // { storyId, voiceKey, dbKey, fileName, sizeBytes, labelAr }
+  let activeVoiceKey = "";
   let usingAttachedMp3 = false;
   let mp3ExportAbort = false;
 
@@ -949,14 +992,23 @@ window.LBAudioReader = (function () {
     });
   }
 
+  function makeAudioDbKey(storyId, voiceKey) {
+    return voiceKey ? `${storyId}::${voiceKey}` : storyId;
+  }
+
   async function saveStoryMp3ToDb(storyId, blob, fileName, timingsObj = null, metaExtra = {}) {
+    const voiceKey = (metaExtra && metaExtra.voiceKey) || (timingsObj && timingsObj.voiceKey) || "";
+    const dbKey = makeAudioDbKey(storyId, voiceKey);
     const db = await openAudioDb();
     return new Promise((resolve, reject) => {
       const tx = db.transaction(AUDIO_STORE, "readwrite");
       tx.objectStore(AUDIO_STORE).put({
-        storyId,
+        storyId: dbKey,
+        baseStoryId: storyId,
+        voiceKey,
+        labelAr: (metaExtra && metaExtra.labelAr) || (timingsObj && timingsObj.labelAr) || "",
         blob,
-        fileName: fileName || `${storyId}.mp3`,
+        fileName: fileName || `${storyId}${voiceKey ? "__" + voiceKey : ""}.mp3`,
         sizeBytes: blob.size || 0,
         timings: timingsObj || null,
         voice: (metaExtra && metaExtra.voice) || (timingsObj && timingsObj.voice) || "",
@@ -982,15 +1034,30 @@ window.LBAudioReader = (function () {
     }
   }
 
-  async function loadStoryMp3FromDb(storyId) {
+  async function loadStoryMp3FromDb(storyId, preferredVoiceKey = "") {
     try {
       const db = await openAudioDb();
-      return await new Promise((resolve) => {
+      const getByKey = (k) => new Promise((resolve) => {
         const tx = db.transaction(AUDIO_STORE, "readonly");
-        const req = tx.objectStore(AUDIO_STORE).get(storyId);
+        const req = tx.objectStore(AUDIO_STORE).get(k);
         req.onsuccess = () => resolve(req.result || null);
         req.onerror = () => resolve(null);
       });
+
+      const pref = preferredVoiceKey || (window.LBStorage.getState().settings || {}).preferredNeuralVoice || "florian";
+      // 1. Try exact preferred voice key first!
+      const exact = await getByKey(makeAudioDbKey(storyId, pref));
+      if (exact) return exact;
+
+      // 2. Try other HD voices in priority order
+      for (const vk of ["florian", "seraphina", "conrad", "katja"]) {
+        if (vk === pref) continue;
+        const found = await getByKey(makeAudioDbKey(storyId, vk));
+        if (found) return found;
+      }
+
+      // 3. Fallback to legacy single-key storyId (manual attached MP3 or V13.1 audio)
+      return await getByKey(storyId);
     } catch (e) {
       return null;
     }
@@ -1188,6 +1255,7 @@ window.LBAudioReader = (function () {
     }
     activeMp3Meta = null;
     activeMp3Timings = null;
+    activeVoiceKey = "";
     usingAttachedMp3 = false;
     syncMp3BarUI();
   }
@@ -1196,33 +1264,54 @@ window.LBAudioReader = (function () {
     const bar = document.getElementById("mp3AttachedBar");
     const nameEl = document.getElementById("mp3AttachedName");
     const switchBtn = document.getElementById("mp3SwitchSourceBtn");
+    const voiceSel = document.getElementById("dockNeuralVoiceSelect");
     if (!bar) return;
 
     const dlNeuralBtn = document.getElementById("mp3DownloadCloudNeuralBtn");
     const delBtn = document.getElementById("mp3DeleteAttachedBtn");
     const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
     const catEntry = (story && window.LBCatalog && window.LBCatalog.getCatalogEntry) ? window.LBCatalog.getCatalogEntry(story.id) : null;
+    const catVoices = (catEntry && Array.isArray(catEntry.voices)) ? catEntry.voices : [];
+
+    // Populate Multi-Voice HD Switcher whenever story has >= 1 cloud neural voices!
+    if (voiceSel) {
+      if (story && catVoices.length > 0) {
+        voiceSel.style.display = "inline-block";
+        const savedKeys = (window.LBCatalog && window.LBCatalog.getLocalVoiceKeys) ? window.LBCatalog.getLocalVoiceKeys(story.id) : new Set();
+        const curSelKey = activeVoiceKey || (window.LBStorage.getState().settings || {}).preferredNeuralVoice || catVoices[0].key;
+        voiceSel.innerHTML = catVoices.map((v) => {
+          const isSaved = savedKeys.has(v.key);
+          const tag = isSaved ? "✓" : "☁️";
+          return `<option value="${esc(v.key)}" ${v.key === curSelKey ? "selected" : ""}>🎙️ ${esc(v.shortAr || v.labelAr)} ${tag}</option>`;
+        }).join("");
+      } else {
+        voiceSel.style.display = "none";
+      }
+    }
 
     if (activeMp3Meta) {
       bar.classList.add("open");
       const hasK = !!(activeMp3Timings && activeMp3Timings.words && activeMp3Timings.words.length);
       if (nameEl) {
-        const kb = Math.round((activeMp3Meta.sizeBytes || 0) / 1024);
-        nameEl.textContent = hasK
-          ? `🎧 Neural MP3 + كاريوكي (${kb} KB)`
-          : `🎵 ${activeMp3Meta.fileName} (${kb} KB)`;
+        if (catVoices.length > 0) {
+          nameEl.textContent = hasK ? "🎧 صوت HD" : "🎵 MP3";
+        } else {
+          const kb = Math.round((activeMp3Meta.sizeBytes || 0) / 1024);
+          nameEl.textContent = hasK
+            ? `🎧 Neural HD (${kb} KB)`
+            : `🎵 ${activeMp3Meta.fileName} (${kb} KB)`;
+        }
       }
       if (switchBtn) {
         switchBtn.style.display = "inline-flex";
-        switchBtn.textContent = usingAttachedMp3
-          ? (hasK ? "🎙️ صوت المتصفح" : "🎙️ التبديل للنطق التفاعلي")
-          : (hasK ? "🎧 تشغيل Neural" : "🎵 تشغيل MP3");
+        switchBtn.textContent = usingAttachedMp3 ? "🎙️ المتصفح" : "🎧 HD";
+        switchBtn.title = usingAttachedMp3 ? "التبديل إلى صوت المتصفح" : "التبديل إلى الصوت البشري HD";
       }
       if (delBtn) delBtn.style.display = "inline-flex";
       if (dlNeuralBtn) dlNeuralBtn.style.display = "none";
     } else if (catEntry && catEntry.hasAudio) {
       bar.classList.add("open");
-      if (nameEl) nameEl.textContent = `✨ صوت Neural MP3 جاهز في مستودعك (${Math.round((catEntry.audioBytes || 0) / 1024)} KB)`;
+      if (nameEl) nameEl.textContent = `✨ صوت HD جاهز`;
       if (switchBtn) switchBtn.style.display = "none";
       if (delBtn) delBtn.style.display = "none";
       if (dlNeuralBtn) dlNeuralBtn.style.display = "inline-flex";
@@ -1231,16 +1320,24 @@ window.LBAudioReader = (function () {
     }
   }
 
-  async function refreshAttachedMp3ForCurrentStory() {
+  async function refreshAttachedMp3ForCurrentStory(preferredVoiceKey = "") {
     unloadActiveMp3();
     const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
     if (!story) return;
-    const rec = await loadStoryMp3FromDb(story.id);
+    const rec = await loadStoryMp3FromDb(story.id, preferredVoiceKey);
     if (rec && rec.blob) {
       activeMp3Url = URL.createObjectURL(rec.blob);
-      activeMp3Meta = { storyId: story.id, fileName: rec.fileName, sizeBytes: rec.sizeBytes, voice: rec.voice || "" };
+      activeVoiceKey = rec.voiceKey || "";
+      activeMp3Meta = {
+        storyId: story.id,
+        dbKey: rec.storyId,
+        voiceKey: rec.voiceKey || "",
+        labelAr: rec.labelAr || "",
+        fileName: rec.fileName,
+        sizeBytes: rec.sizeBytes,
+        voice: rec.voice || ""
+      };
       activeMp3Timings = rec.timings || null;
-      // Auto-select Neural MP3 whenever millisecond karaoke timings are present!
       if (activeMp3Timings && Array.isArray(activeMp3Timings.words) && activeMp3Timings.words.length > 0) {
         usingAttachedMp3 = true;
       }
@@ -1431,7 +1528,7 @@ window.LBAudioReader = (function () {
     const chunks = chunkGermanForMp3(cleanText, 165);
     if (!chunks.length) return;
 
-    const voiceSel = document.getElementById("mp3VoiceSelect");
+    const voiceSel = document.getElementById("dockNeuralVoiceSelect");
     const chosenVoice = voiceSel ? voiceSel.value : "google_de";
     const autoAttach = document.getElementById("mp3AutoAttachCb")?.checked;
     const progWrap = document.getElementById("mp3ProgressWrap");
@@ -1550,6 +1647,7 @@ window.LBAudioReader = (function () {
     saveStoryAudioBundle: saveStoryMp3ToDb,
     listStoredAudioIds,
     refreshBarUI: syncMp3BarUI,
+    refreshForStory: refreshAttachedMp3ForCurrentStory,
     hasActiveTimings: () => !!(activeMp3Timings && activeMp3Timings.words && activeMp3Timings.words.length),
     speakInlineGerman,
     stopInlineGerman,

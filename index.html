@@ -12,7 +12,7 @@
   <link rel="icon" type="image/svg+xml" href="assets/images/favicon.svg" />
   <link rel="icon" type="image/png" sizes="192x192" href="assets/images/icon-192.png" />
   <link rel="apple-touch-icon" sizes="180x180" href="assets/images/apple-touch-icon.png" />
-  <title>LeseBrücke V13.3 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
+  <title>LeseBrücke V13.4 — منصة القراءة الألمانية التفاعلية (A2+ → B2)</title>
   <link rel="stylesheet" href="assets/css/theme.css" />
   <link rel="stylesheet" href="assets/css/reader.css" />
   <link rel="stylesheet" href="assets/css/components.css" />
@@ -85,7 +85,7 @@
           <div class="brand-mark">LB</div>
           <div class="brand-text">
             <h1>LeseBrücke</h1>
-            <span class="brand-ver ltr-isolate">V13.3</span>
+            <span class="brand-ver ltr-isolate">V13.4</span>
           </div>
         </div>
       </div>
@@ -715,9 +715,10 @@
     </div>
 
     <div class="mp3-attached-bar" id="mp3AttachedBar">
-      <span id="mp3AttachedName" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:52%;"></span>
-      <div style="display:flex; gap:6px; align-items:center;">
-        <button type="button" class="btn btn-info btn-sm" id="mp3DownloadCloudNeuralBtn" style="display:none; padding:3px 9px; font-size:11.2px;">⬇️ تحميل Neural MP3</button>
+      <span id="mp3AttachedName" style="overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:11.4px;"></span>
+      <div style="display:flex; gap:5px; align-items:center; flex-wrap:nowrap;">
+        <select id="dockNeuralVoiceSelect" class="mp3-voice-select" style="display:none;" title="اختر الصوت الألماني الطبيعي"></select>
+        <button type="button" class="btn btn-info btn-sm" id="mp3DownloadCloudNeuralBtn" style="display:none; padding:3px 9px; font-size:11.2px;">⬇️ تحميل HD</button>
         <button type="button" class="btn btn-secondary btn-sm" id="mp3SwitchSourceBtn" style="padding:3px 8px; font-size:11.2px;">🎵 MP3</button>
         <button type="button" class="btn btn-danger-soft btn-sm" id="mp3DeleteAttachedBtn" style="padding:3px 7px; font-size:11.2px;" title="حذف الـ MP3 المرفق">🗑️</button>
       </div>
@@ -880,7 +881,7 @@
       <div style="background:var(--bg-elevated); border:1px solid var(--success-border); border-radius:13px; padding:11px 13px; margin-bottom:14px; display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap;">
         <div style="min-width:0; flex:1;">
           <strong style="display:block; font-size:13.2px;">📲 التطبيق والتحديث التلقائي (PWA)</strong>
-          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V13.3.0 • جاهز للعمل أوفلاين</span>
+          <span id="settingsPwaStatusText" style="font-size:11.6px; color:var(--text-secondary);">الإصدار V13.4.0 • جاهز للعمل أوفلاين</span>
         </div>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button type="button" class="btn btn-success btn-sm" id="settingsInstallPwaBtn" style="display:none;">📲 تثبيت كتطبيق</button>
@@ -1154,9 +1155,10 @@
 
       <label class="field-label" for="aiTutorModelSelect">⚡ نموذج الذكاء الاصطناعي:</label>
       <select class="select-control" id="aiTutorModelSelect" style="width:100%; margin-bottom:12px;">
-        <option value="gemini-4-hydrogen" selected>Gemini 4 Hydrogen — الأحدث والأسرع (موصى به)</option>
-        <option value="gemini-2.5-flash">Gemini 2.5 Flash — بديل سريع ومستقر</option>
-        <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite — خفيف بحصة مجانية أكبر</option>
+        <option value="auto" selected>⚡ تلقائي — يختار أسرع نموذج يعمل مع مفتاحك (موصى به)</option>
+        <option value="gemini-2.5-flash">Gemini 2.5 Flash — سريع جداً (يرد في ثانيتين)</option>
+        <option value="gemini-4-hydrogen">Gemini 4 Hydrogen — الجيل الأحدث</option>
+        <option value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite — الأخف وبحصة مجانية أكبر</option>
       </select>
 
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:10px;">

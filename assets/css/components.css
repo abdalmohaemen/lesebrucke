@@ -3398,3 +3398,16 @@ body.kb-open .side-dot-shell {
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
 }
+
+
+.mp3-voice-select {
+  background: var(--bg-card);
+  color: var(--text-primary);
+  border: 1px solid var(--info-border);
+  border-radius: 8px;
+  padding: 3px 7px;
+  font-size: 11.4px;
+  font-weight: 700;
+  max-width: 145px;
+  cursor: pointer;
+}

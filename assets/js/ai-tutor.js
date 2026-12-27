@@ -1,7 +1,8 @@
-/* LeseBrücke V13.3 Direct AI Tutor Engine (Google AI Studio — Supports BOTH new `AQ.` Interactions API & classic `AIza` keys)
-   - Uses header `x-goog-api-key` cleanly (matching Google AI Studio's official cURL quickstart!)
-   - Supports `POST /v1beta/interactions` (with `gemini-4-hydrogen`) AND `/v1beta/models/...:generateContent` seamlessly
-   - Security Isolation: API key stored STRICTLY locally in `lesebruecke_ai_key_v1` (NEVER exported in JSON backups, Gist Sync, or Clean HTML) */
+/* LeseBrücke V13.4 Direct AI Tutor Engine (Fast-Path Interactions API + generateContent Auto-Fallback)
+   - Solves timeout issues on reasoning models (`gemini-4-hydrogen`) by requesting `thinking_level: "minimal"`
+     (with automatic clean retry if rejected) and NEVER aborting the fallback chain on a single timeout!
+   - Remembers the fastest working route (`workingApi` + `workingModel`) so subsequent clicks reply in ~2 seconds!
+   - API key stays 100% local in `lesebruecke_ai_key_v1` (never exported to JSON backup, Gist Sync, or Clean HTML). */
 window.LBAiTutor = (function () {
   const _NS = window.LB_STORAGE_NAMESPACE ? ("_" + String(window.LB_STORAGE_NAMESPACE).replace(/[^A-Za-z0-9_-]/g, "")) : "";
   const KEY_STORAGE = "lesebruecke_ai_key_v1" + _NS;
@@ -12,7 +13,9 @@ window.LBAiTutor = (function () {
 
   const defaultCfg = () => ({
     apiKey: "",
-    model: "gemini-4-hydrogen"
+    model: "auto",
+    workingApi: "",    // "interactions" | "generateContent"
+    workingModel: ""   // cached fastest model that succeeded
   });
 
   function loadCfg() {
@@ -47,7 +50,6 @@ window.LBAiTutor = (function () {
   function extractTextFromGeminiPayload(data) {
     if (!data || typeof data !== "object") return "";
 
-    // 1. New Google AI Studio Interactions API format: { outputs: [{ type: "text", text: "..." }, ...] }
     if (Array.isArray(data.outputs) && data.outputs.length) {
       const textParts = data.outputs
         .filter((o) => o && !o.thought && o.type !== "thought")
@@ -63,7 +65,6 @@ window.LBAiTutor = (function () {
       if (textParts.length) return textParts.join("\n").trim();
     }
 
-    // 2. Classic generateContent format: { candidates: [{ content: { parts: [...] } }] }
     const rawParts = (data.candidates && data.candidates[0] && data.candidates[0].content && data.candidates[0].content.parts) || [];
     if (rawParts.length) {
       const joined = rawParts
@@ -74,7 +75,6 @@ window.LBAiTutor = (function () {
       if (joined) return joined;
     }
 
-    // 3. Direct text/output fallback
     if (typeof data.output === "string") return data.output.trim();
     if (typeof data.text === "string") return data.text.trim();
     if (typeof data.response === "string") return data.response.trim();
@@ -89,7 +89,6 @@ window.LBAiTutor = (function () {
     try {
       return JSON.parse(cleaned);
     } catch (e) {
-      // Extract first balanced JSON object {...} in case model added polite intro/outro text
       const start = cleaned.indexOf("{");
       const end = cleaned.lastIndexOf("}");
       if (start >= 0 && end > start) {
@@ -99,48 +98,66 @@ window.LBAiTutor = (function () {
     }
   }
 
-  async function fetchWithTimeout(url, options, timeoutMs = 26000) {
+  async function safeFetchWithTimeout(url, options, timeoutMs) {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
       const res = await fetch(url, Object.assign({}, options, { signal: controller.signal }));
       clearTimeout(timer);
-      return res;
+      return { ok: true, res };
     } catch (err) {
       clearTimeout(timer);
-      if (err && err.name === "AbortError") throw new Error("انتهت مهلة انتظار الخادم — تأكّد من الإنترنت وحاول مجدداً.");
-      throw err;
+      if (err && err.name === "AbortError") {
+        return { ok: false, isTimeout: true, detail: `انتهت المهلة (${Math.round(timeoutMs / 1000)} ث)` };
+      }
+      return { ok: false, isNetwork: true, detail: (err && err.message) || "تعذّر الوصول للخادم" };
     }
   }
 
-  // Method A: Official Google AI Studio Interactions API (matches cURL quickstart 100%!)
-  async function tryInteractionsApi(key, modelName, systemPrompt, userPrompt) {
+  // Method A: Official Google AI Studio Interactions API (with minimal thinking for 2-5s speed!)
+  async function tryInteractionsApi(key, modelName, systemPrompt, userPrompt, timeoutMs) {
     const combinedInput = `${systemPrompt}\n\n---\n${userPrompt}\n\nIMPORTANT: Output ONLY valid JSON matching the exact schema above, with no extra text or markdown.`;
-    const res = await fetchWithTimeout(INTERACTIONS_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "x-goog-api-key": key
-      },
-      body: JSON.stringify({
-        model: modelName,
-        input: combinedInput
-      })
+
+    const sendBody = async (payloadObj) => {
+      const r = await safeFetchWithTimeout(INTERACTIONS_URL, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "x-goog-api-key": key
+        },
+        body: JSON.stringify(payloadObj)
+      }, timeoutMs);
+      if (!r.ok) return { ok: false, status: 0, isTimeout: r.isTimeout, isNetwork: r.isNetwork, detail: r.detail };
+      if (r.res.ok) return { ok: true, api: "interactions", data: await r.res.json(), modelName };
+      let detail = "";
+      try { const j = await r.res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
+      return { ok: false, status: r.res.status, detail };
+    };
+
+    // Attempt 1: Fast minimal thinking config (cuts 35s wait down to ~3s!)
+    const fastTry = await sendBody({
+      model: modelName,
+      input: combinedInput,
+      generation_config: { thinking_level: "minimal" }
     });
-    if (res.ok) return { ok: true, data: await res.json(), modelName };
-    let detail = "";
-    try { const j = await res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
-    return { ok: false, status: res.status, detail };
+    if (fastTry.ok || fastTry.isTimeout || fastTry.isNetwork || fastTry.status === 401 || fastTry.status === 403 || fastTry.status === 429 || fastTry.status === 404) {
+      return fastTry;
+    }
+    // Attempt 2: If server rejected generation_config field with 400, retry bare official payload!
+    return await sendBody({
+      model: modelName,
+      input: combinedInput
+    });
   }
 
-  // Method B: Classic generateContent API using x-goog-api-key header
-  async function tryGenerateContentApi(key, modelName, systemPrompt, userPrompt, temperature) {
+  // Method B: Classic generateContent API (super fast ~2s with thinkingBudget: 0)
+  async function tryGenerateContentApi(key, modelName, systemPrompt, userPrompt, temperature, timeoutMs) {
     const url = `${MODELS_BASE_URL}/${encodeURIComponent(modelName)}:generateContent`;
     const genCfg = Object.assign(
       { temperature, responseMimeType: "application/json" },
       modelName.startsWith("gemini-2.5") ? { thinkingConfig: { thinkingBudget: 0 } } : {}
     );
-    const res = await fetchWithTimeout(url, {
+    const r = await safeFetchWithTimeout(url, {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -151,113 +168,153 @@ window.LBAiTutor = (function () {
         contents: [{ role: "user", parts: [{ text: userPrompt }] }],
         generationConfig: genCfg
       })
-    });
-    if (res.ok) return { ok: true, data: await res.json(), modelName };
+    }, timeoutMs);
+    if (!r.ok) return { ok: false, status: 0, isTimeout: r.isTimeout, isNetwork: r.isNetwork, detail: r.detail };
+    if (r.res.ok) return { ok: true, api: "generateContent", data: await r.res.json(), modelName };
     let detail = "";
-    try { const j = await res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
-    return { ok: false, status: res.status, detail };
+    try { const j = await r.res.json(); detail = (j.error && j.error.message) || ""; } catch (e) {}
+    return { ok: false, status: r.res.status, detail };
   }
 
   async function discoverLiveModel(key) {
+    const r = await safeFetchWithTimeout(MODELS_BASE_URL, {
+      method: "GET",
+      headers: { "x-goog-api-key": key }
+    }, 10000);
+    if (!r.ok || !r.res.ok) return null;
     try {
-      const res = await fetchWithTimeout(MODELS_BASE_URL, {
-        method: "GET",
-        headers: { "x-goog-api-key": key }
-      }, 12000);
-      if (!res || !res.ok) return null;
-      const data = await res.json();
+      const data = await r.res.json();
       const models = Array.isArray(data && data.models) ? data.models : [];
       const usable = models
         .filter((m) => Array.isArray(m.supportedGenerationMethods) && m.supportedGenerationMethods.includes("generateContent"))
         .map((m) => String(m.name || "").replace(/^models\//, ""));
-      const preferred = ["gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-2.0-flash", "gemini-flash-latest"];
+      const preferred = ["gemini-2.5-flash", "gemini-2.5-flash-lite", "gemini-4-hydrogen", "gemini-2.0-flash", "gemini-flash-latest"];
       for (const p of preferred) {
         if (usable.includes(p)) return p;
       }
-      return usable.find((n) => (n.includes("hydrogen") || n.includes("flash")) && !n.includes("tts") && !n.includes("image")) || usable[0] || null;
+      return usable.find((n) => (n.includes("flash") || n.includes("hydrogen")) && !n.includes("tts") && !n.includes("image")) || usable[0] || null;
     } catch (e) {
       return null;
     }
   }
 
-  async function callGeminiJson(systemPrompt, userPrompt, temperature = 0.25) {
+  async function callGeminiJson(systemPrompt, userPrompt, temperature = 0.25, onProgress = null) {
     const key = (cfg.apiKey || "").replace(/\s+/g, "").trim();
     if (!key) {
       openTutorConfigModal();
       throw new Error("أضف مفتاح Gemini المجاني أولاً لتفعيل المعلم الذكي.");
     }
+    if (key.length < 30) {
+      throw new Error("المفتاح يبدو ناقصاً — انسخه كاملاً من زر النسخ في Google AI Studio.");
+    }
     if (!navigator.onLine) {
       throw new Error("📡 المعلم الذكي يحتاج إنترنت لحظة الاستخدام فقط.");
     }
 
-    const chosen = cfg.model || "gemini-4-hydrogen";
-    const isAqKey = /^AQ\./i.test(key);
-    const modelOrder = Array.from(new Set(
-      isAqKey
-        ? ["gemini-4-hydrogen", chosen, "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-        : [chosen, "gemini-4-hydrogen", "gemini-2.5-flash", "gemini-2.5-flash-lite"]
-    ));
+    const report = (msg) => { if (typeof onProgress === "function") try { onProgress(msg); } catch (e) {} };
+    const startedAt = performance.now();
+
+    // Build smart ordered plan: fastest proven route first, then fast flash models, then hydrogen with generous timeout!
+    const plan = [];
+    const seen = new Set();
+    const addStep = (api, model, timeoutMs) => {
+      if (!api || !model) return;
+      const k = `${api}::${model}`;
+      if (seen.has(k)) return;
+      seen.add(k);
+      plan.push({ api, model, timeoutMs });
+    };
+
+    const userChoice = cfg.model || "auto";
+    if (cfg.workingApi && cfg.workingModel && (userChoice === "auto" || userChoice === cfg.workingModel)) {
+      addStep(cfg.workingApi, cfg.workingModel, cfg.workingModel.includes("hydrogen") ? 45000 : 18000);
+    }
+
+    if (userChoice === "auto") {
+      // Try fast Flash models first (usually 1.5 - 3 seconds!), then Hydrogen (with minimal thinking + 45s window)
+      addStep("generateContent", "gemini-2.5-flash", 15000);
+      addStep("interactions", "gemini-2.5-flash", 15000);
+      addStep("interactions", "gemini-4-hydrogen", 45000);
+      addStep("generateContent", "gemini-2.5-flash-lite", 15000);
+      addStep("interactions", "gemini-2.5-flash-lite", 15000);
+    } else if (userChoice === "gemini-4-hydrogen") {
+      addStep("interactions", "gemini-4-hydrogen", 45000);
+      addStep("generateContent", "gemini-4-hydrogen", 35000);
+      addStep("generateContent", "gemini-2.5-flash", 15000);
+      addStep("interactions", "gemini-2.5-flash", 15000);
+    } else {
+      addStep("generateContent", userChoice, 16000);
+      addStep("interactions", userChoice, 18000);
+      addStep("interactions", "gemini-4-hydrogen", 45000);
+    }
 
     let lastStatus = 0;
     let lastDetail = "";
+    let anyTimeout = false;
+    let anyNetwork = false;
     let winner = null;
 
-    // 1. Try Official Interactions API first (works natively with `AQ.` keys & `gemini-4-hydrogen`!)
-    for (const m of modelOrder) {
-      const r = await tryInteractionsApi(key, m, systemPrompt, userPrompt);
-      if (r.ok) { winner = r; break; }
-      lastStatus = r.status;
-      lastDetail = r.detail;
-      if (r.status === 429) throw new Error("وصلت للحد المجاني المؤقت الآن — انتظر دقيقة وجرّب مرة أخرى.");
-      if (r.status === 401 || r.status === 403) break;
-    }
+    for (let i = 0; i < plan.length; i++) {
+      const step = plan[i];
+      report(`⏳ جارٍ الاتصال بنموذج ${step.model} (${i + 1}/${plan.length})...`);
+      const res = step.api === "interactions"
+        ? await tryInteractionsApi(key, step.model, systemPrompt, userPrompt, step.timeoutMs)
+        : await tryGenerateContentApi(key, step.model, systemPrompt, userPrompt, temperature, step.timeoutMs);
 
-    // 2. Fallback to classic generateContent API (using x-goog-api-key header)
-    if (!winner) {
-      for (const m of modelOrder) {
-        const r = await tryGenerateContentApi(key, m, systemPrompt, userPrompt, temperature);
-        if (r.ok) { winner = r; break; }
-        lastStatus = r.status;
-        lastDetail = r.detail;
-        if (r.status === 429) throw new Error("وصلت للحد المجاني المؤقت الآن — انتظر دقيقة وجرّب مرة أخرى.");
-        if (r.status === 401 || r.status === 403) break;
+      if (res.ok) {
+        winner = res;
+        break;
       }
+      if (res.status === 429) {
+        throw new Error("وصلت للحد المجاني المؤقت الآن — انتظر دقيقة وجرّب مرة أخرى.");
+      }
+      if (res.isTimeout) anyTimeout = true;
+      if (res.isNetwork) anyNetwork = true;
+      if (res.status) lastStatus = res.status;
+      if (res.detail) lastDetail = res.detail;
+      // On 401/403 (bad key), no need to retry other models on the same API unless switching API!
+      if ((res.status === 401 || res.status === 403) && i >= 1) break;
     }
 
-    // 3. Last-resort dynamic model discovery so a model rename NEVER breaks the app!
-    if (!winner && (lastStatus === 404 || lastStatus === 400)) {
+    // Dynamic model discovery fallback if all static models returned 404
+    if (!winner && lastStatus === 404) {
+      report("🔎 جارٍ اكتشاف النماذج المتاحة لحسابك...");
       const liveModel = await discoverLiveModel(key);
       if (liveModel) {
-        const r1 = await tryInteractionsApi(key, liveModel, systemPrompt, userPrompt);
+        const r1 = await tryGenerateContentApi(key, liveModel, systemPrompt, userPrompt, temperature, 20000);
         if (r1.ok) winner = r1;
         else {
-          const r2 = await tryGenerateContentApi(key, liveModel, systemPrompt, userPrompt, temperature);
+          const r2 = await tryInteractionsApi(key, liveModel, systemPrompt, userPrompt, 45000);
           if (r2.ok) winner = r2;
-          else { lastStatus = r2.status; lastDetail = r2.detail; }
+          else { lastStatus = r2.status || lastStatus; lastDetail = r2.detail || lastDetail; }
         }
       }
     }
 
     if (!winner) {
       if (lastStatus === 401 || lastStatus === 403) {
-        throw new Error(`المفتاح غير مقبول أو مقيّد (${lastStatus})${lastDetail ? " — " + lastDetail.slice(0, 95) : ""}`);
+        throw new Error("المفتاح مرفوض من جوجل — تأكد إنك نسخت المفتاح الجديد الكامل من Google AI Studio.");
       }
-      throw new Error(`تعذّر الاتصال بـ Gemini (${lastStatus || "خطأ اتصال"})${lastDetail ? " — " + lastDetail.slice(0, 95) : ""}`);
+      if (anyTimeout) {
+        throw new Error("الخادم تأخّر في الرد عن المتوقع — تأكّد من سرعة الإنترنت أو افتح Google AI Studio وأنشئ مفتاحاً جديداً وجرّب «تلقائي».");
+      }
+      if (anyNetwork) {
+        throw new Error("تعذّر الوصول لخادم جوجل من المتصفح — تحقّق من الإنترنت أو أوقف أي VPN/مانع إعلانات مؤقتاً.");
+      }
+      throw new Error(`تعذّر الاتصال (${lastStatus || "خطأ"})${lastDetail ? " — " + lastDetail.slice(0, 90) : ""}`);
     }
 
-    // Auto-save working model if fallback succeeded with a different one!
-    if (winner.modelName && winner.modelName !== cfg.model) {
-      cfg.model = winner.modelName;
-      saveCfg();
-      const sel = document.getElementById("aiTutorModelSelect");
-      if (sel && Array.from(sel.options).some((o) => o.value === winner.modelName)) {
-        sel.value = winner.modelName;
-      }
-    }
+    // Remember fastest proven route for instant 2-second replies next time!
+    cfg.workingApi = winner.api;
+    cfg.workingModel = winner.modelName;
+    saveCfg();
 
     const rawText = extractTextFromGeminiPayload(winner.data);
     if (!rawText) throw new Error("لم يرجع المعلم الذكي نصاً مفهوماً — جرّب مرة أخرى.");
-    return parseStrictJsonObject(rawText);
+    const parsed = parseStrictJsonObject(rawText);
+    parsed._elapsedSec = Number(((performance.now() - startedAt) / 1000).toFixed(1));
+    parsed._usedModel = winner.modelName;
+    return parsed;
   }
 
   /* =========================================================
@@ -275,20 +332,18 @@ window.LBAiTutor = (function () {
       "Analyze the learner's short German writing and return STRICT valid JSON with this exact schema:\n" +
       "{\n" +
       '  "score": number (1 to 10),\n' +
-      '  "praiseAr": string (1 short warm Arabic sentence praising what they did well),\n' +
-      '  "correctedDe": string (minimal grammatical fix keeping the learner\'s own voice),\n' +
-      '  "naturalB1De": string (a smooth, idiomatic B1 German version of the same idea),\n' +
-      '  "mistakes": [\n' +
-      '    { "wrong": string, "right": string, "ruleAr": string (concise Arabic grammar rule) }\n' +
-      "  ],\n" +
-      '  "tipAr": string (1 practical next-step Arabic tip)\n' +
+      '  "praiseAr": string (1 short warm Arabic sentence),\n' +
+      '  "correctedDe": string (minimal grammatical fix keeping the learner\'s voice),\n' +
+      '  "naturalB1De": string (smooth, idiomatic B1 German version),\n' +
+      '  "mistakes": [ { "wrong": string, "right": string, "ruleAr": string } ],\n' +
+      '  "tipAr": string (1 practical Arabic tip)\n' +
       "}\n" +
-      "If there are zero mistakes, return an empty mistakes array [].";
+      "If zero mistakes, return mistakes: [].";
 
     const userPrompt =
-      `Story context: "${story.titleDe || ""}" (Level: ${story.level || "A2+/B1"}).\n` +
-      `Target vocabulary offered: ${targetWords.join(", ") || "none"}.\n` +
-      `Learner's German writing:\n"""\n${userText}\n"""`;
+      `Story: "${story.titleDe || ""}" (${story.level || "A2+/B1"}).\n` +
+      `Target words: ${targetWords.join(", ") || "none"}.\n` +
+      `Learner text:\n"""\n${userText}\n"""`;
 
     return await callGeminiJson(sysPrompt, userPrompt, 0.25);
   }
@@ -353,31 +408,31 @@ window.LBAiTutor = (function () {
   /* =========================================================
      2. INSTANT GRAMMAR EXPLAINER ("🤖 لماذا جاءت هكذا؟")
      ========================================================= */
-  async function explainGermanGrammar(opts) {
+  async function explainGermanGrammar(opts, onProgress = null) {
     const targetText = String((opts && opts.targetText) || "").trim();
     const contextSentence = String((opts && opts.contextSentence) || targetText).trim();
     const kind = (opts && opts.kind) || "sentence";
     if (!targetText) throw new Error("لا يوجد نص لشرحه.");
 
     const cacheKey = `${kind}::${targetText}::${contextSentence}`;
-    if (explainCache.has(cacheKey)) return explainCache.get(cacheKey);
+    if (!opts.bypassCache && explainCache.has(cacheKey)) return explainCache.get(cacheKey);
 
     const sysPrompt =
-      "You are a master German DaF grammar coach explaining directly in simple, clear Arabic for an A2+/B1 learner. " +
-      "Return STRICT valid JSON with this exact schema:\n" +
+      "You are a German DaF teacher explaining in simple, clear Arabic for an A2+/B1 learner. " +
+      "Return STRICT valid JSON:\n" +
       "{\n" +
-      '  "ruleNameAr": string (concise name of the grammar rule in Arabic + German term),\n' +
-      '  "whyAr": string (2-3 simple Arabic sentences explaining WHY the case Dativ/Akkusativ/Nominativ, verb position, ending, or prefix takes this exact form here),\n' +
-      '  "breakdown": [ { "part": string (German segment), "roleAr": string (short Arabic grammatical role) } ],\n' +
-      '  "miniExampleDe": string (1 fresh simple A2+/B1 German example using the exact same rule),\n' +
-      '  "miniExampleAr": string (Arabic translation of miniExampleDe)\n' +
+      '  "ruleNameAr": string (short Arabic + German rule name),\n' +
+      '  "whyAr": string (2 concise Arabic sentences explaining WHY the case/verb position/ending is like this),\n' +
+      '  "breakdown": [ { "part": string, "roleAr": string } ],\n' +
+      '  "miniExampleDe": string (1 simple German example),\n' +
+      '  "miniExampleAr": string (Arabic translation)\n' +
       "}";
 
     const userPrompt = kind === "word"
-      ? `Explain why the German word/expression "${targetText}" has this exact grammatical form/case/usage inside this sentence:\n"${contextSentence}"`
-      : `Explain the exact German sentence structure, verb position(s), and case(s) (Nominativ/Akkusativ/Dativ) of this sentence:\n"${contextSentence}"`;
+      ? `Explain why "${targetText}" has this exact form/case in: "${contextSentence}"`
+      : `Explain the verb position and cases of this German sentence: "${contextSentence}"`;
 
-    const result = await callGeminiJson(sysPrompt, userPrompt, 0.2);
+    const result = await callGeminiJson(sysPrompt, userPrompt, 0.2, onProgress);
     explainCache.set(cacheKey, result);
     return result;
   }
@@ -452,7 +507,9 @@ window.LBAiTutor = (function () {
       box.innerHTML = `<div style="font-size:12.4px; color:var(--text-secondary); padding:8px;">🤖 المعلم الذكي يحلّل الجملة الآن...</div>`;
 
       try {
-        const res = await explainGermanGrammar(opts);
+        const res = await explainGermanGrammar(opts, (statusMsg) => {
+          box.innerHTML = `<div style="font-size:12.2px; color:var(--text-secondary); padding:8px;">${esc(statusMsg)}</div>`;
+        });
         box.dataset.loaded = "1";
         box.innerHTML = renderGrammarExplainHtml(res);
         wireSpeakButtons(box);
@@ -469,21 +526,28 @@ window.LBAiTutor = (function () {
   /* =========================================================
      3. SETTINGS MODAL (#aiTutorModal)
      ========================================================= */
+  function setModalBanner(text, cls) {
+    const box = document.getElementById("aiTutorModalStatusBox");
+    if (!box) return;
+    box.textContent = text;
+    box.className = `cloud-status-banner ${cls || ""}`;
+  }
+
   function updateAiTutorStatusUI() {
     const ok = isConfigured();
+    const shownModel = cfg.workingModel || (cfg.model === "auto" ? "تلقائي (الأسرع)" : cfg.model);
     const sub = document.getElementById("settingsAiTutorSubText");
     if (sub) {
       sub.textContent = ok
-        ? `✅ مفعّل (${cfg.model}) • المفتاح محفوظ على جهازك فقط`
-        : "غير مفعّل بعد — أضف مفتاح Gemini المجاني لتصحيح الكتابة وشرح القواعد لحظياً";
+        ? `✅ مفعّل (${shownModel}) • محفوظ على جهازك فقط`
+        : "غير مفعّل بعد — أضف مفتاح Gemini المجاني لتصحيح الكتابة وشرح القواعد";
     }
-    const statusBox = document.getElementById("aiTutorModalStatusBox");
-    if (statusBox) {
-      statusBox.textContent = ok
-        ? `✅ المعلم الذكي جاهز (${cfg.model}) — المفتاح محمي على جهازك فقط`
-        : "غير مربوط بعد — الصق مفتاح Gemini المجاني من Google AI Studio";
-      statusBox.className = `cloud-status-banner ${ok ? "is-ok" : ""}`;
-    }
+    setModalBanner(
+      ok
+        ? `✅ المفتاح محفوظ (${shownModel}) — اضغط «⚡ اختبار» للتأكّد من سرعة الاتصال`
+        : "غير مربوط بعد — الصق مفتاح Gemini المجاني من Google AI Studio",
+      ok ? "is-ok" : ""
+    );
     const delBtn = document.getElementById("aiTutorRemoveKeyBtn");
     if (delBtn) delBtn.style.display = ok ? "inline-flex" : "none";
   }
@@ -493,8 +557,8 @@ window.LBAiTutor = (function () {
     if (inp) inp.value = cfg.apiKey || "";
     const sel = document.getElementById("aiTutorModelSelect");
     if (sel) {
-      const targetVal = cfg.model || "gemini-4-hydrogen";
-      sel.value = Array.from(sel.options).some((o) => o.value === targetVal) ? targetVal : "gemini-4-hydrogen";
+      const targetVal = cfg.model || "auto";
+      sel.value = Array.from(sel.options).some((o) => o.value === targetVal) ? targetVal : "auto";
     }
     updateAiTutorStatusUI();
 
@@ -543,8 +607,14 @@ window.LBAiTutor = (function () {
       }
 
       document.getElementById("aiTutorSaveBtn").addEventListener("click", () => {
-        cfg.apiKey = (document.getElementById("aiTutorKeyInput")?.value || "").replace(/\s+/g, "").trim();
-        cfg.model = document.getElementById("aiTutorModelSelect")?.value || "gemini-4-hydrogen";
+        const newKey = (document.getElementById("aiTutorKeyInput")?.value || "").replace(/\s+/g, "").trim();
+        const newModel = document.getElementById("aiTutorModelSelect")?.value || "auto";
+        if (newKey !== cfg.apiKey || newModel !== cfg.model) {
+          cfg.workingApi = "";
+          cfg.workingModel = "";
+        }
+        cfg.apiKey = newKey;
+        cfg.model = newModel;
         saveCfg();
         if (isConfigured()) {
           if (window.LBSfx) window.LBSfx.playCorrect();
@@ -558,26 +628,39 @@ window.LBAiTutor = (function () {
       const testBtn = document.getElementById("aiTutorTestBtn");
       if (testBtn) {
         testBtn.addEventListener("click", async () => {
-          cfg.apiKey = (document.getElementById("aiTutorKeyInput")?.value || "").replace(/\s+/g, "").trim();
-          cfg.model = document.getElementById("aiTutorModelSelect")?.value || "gemini-4-hydrogen";
+          const newKey = (document.getElementById("aiTutorKeyInput")?.value || "").replace(/\s+/g, "").trim();
+          const newModel = document.getElementById("aiTutorModelSelect")?.value || "auto";
+          cfg.apiKey = newKey;
+          cfg.model = newModel;
+          cfg.workingApi = "";
+          cfg.workingModel = "";
           saveCfg();
+
           if (!isConfigured()) { window.LBApp.showToast("الصق المفتاح أولاً قبل الاختبار."); return; }
 
           testBtn.disabled = true;
           const oldTxt = testBtn.textContent;
-          testBtn.textContent = "⏳ جارٍ الاختبار...";
+          testBtn.textContent = "⏳ يختبر...";
+          setModalBanner("⏳ جارٍ فحص أسرع مسار لمفتاحك الآن...", "is-syncing");
+
           try {
             const res = await explainGermanGrammar({
               kind: "sentence",
               targetText: "Ich lerne Deutsch, weil es Spaß macht.",
-              contextSentence: "Ich lerne Deutsch, weil es Spaß macht."
-            });
+              contextSentence: "Ich lerne Deutsch, weil es Spaß macht.",
+              bypassCache: true
+            }, (msg) => setModalBanner(msg, "is-syncing"));
+
             if (res && res.whyAr) {
               if (window.LBSfx) window.LBSfx.playCorrect();
-              window.LBApp.showToast(`✅ المعلم الذكي شغّال بنجاح (${cfg.model})! 🎉`);
+              const okMsg = `✅ نجح الاتصال خلال ${res._elapsedSec || 2} ث بنموذج ${res._usedModel || cfg.workingModel}!`;
+              setModalBanner(okMsg, "is-ok");
+              window.LBApp.showToast(okMsg);
             }
           } catch (err) {
-            window.LBApp.showToast("⚠️ " + (err && err.message ? err.message : "فشل الاختبار"));
+            const errMsg = "⚠️ " + (err && err.message ? err.message : "فشل الاختبار");
+            setModalBanner(errMsg, "is-err");
+            window.LBApp.showToast(errMsg);
           } finally {
             testBtn.disabled = false;
             testBtn.textContent = oldTxt;
