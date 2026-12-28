@@ -480,7 +480,15 @@ window.LBScience = (function () {
 
     if (btChecked) {
       const speakBtn = body.querySelector("#btSpeakDeBtn");
-      if (speakBtn) speakBtn.addEventListener("click", () => window.LBReader.speakGerman(entry.de));
+      if (speakBtn) {
+        speakBtn.addEventListener("click", () => {
+          if (window.LBAudioReader && window.LBAudioReader.speakInlineGerman) {
+            window.LBAudioReader.speakInlineGerman(entry.de, {});
+          } else {
+            window.LBReader.speakGerman(entry.de);
+          }
+        });
+      }
       const mirrorBar = body.querySelector("#btVoiceMirrorBar");
       if (mirrorBar && window.LBLabs) window.LBLabs.wireVoiceMirrorBar(mirrorBar, entry.de);
       const contBtn = body.querySelector("#btContinueNextBtn");

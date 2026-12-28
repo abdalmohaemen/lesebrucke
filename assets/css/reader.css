@@ -171,7 +171,7 @@
 
 .insights-secondary-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(135px, 1fr));
   gap: 8px;
   margin-top: 10px;
 }
@@ -2233,4 +2233,15 @@ body.focus-mode .writing-lab-shell {
 
 @media (max-width: 520px) {
   .v14-stars-summary-grid { grid-template-columns: 1fr; }
+}
+
+
+.v14-star-box.is-blindfold {
+  border-color: rgba(167, 139, 250, 0.5);
+}
+
+.m-star-pill.is-blindfold {
+  background: rgba(167, 139, 250, 0.15);
+  border-color: rgba(167, 139, 250, 0.45);
+  color: #a78bfa;
 }

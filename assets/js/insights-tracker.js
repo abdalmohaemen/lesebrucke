@@ -618,6 +618,7 @@ window.LBInsights = (function () {
                 if (mast && mast.whiteStarAt) stars.push("☆✓✓");
                 if (mast && mast.orangeStarAt) stars.push("🟠★");
                 if (mast && mast.diamondStarAt) stars.push("💎✓✓✓");
+                if (mast && typeof mast.blindfoldBestPct === "number") stars.push(`🙈${mast.blindfoldBestPct}%`);
                 const starHtml = stars.length ? `<span class="story-stars-inline">${stars.join(" ")}</span>` : "";
                 const timeHtml = (stTime && stTime.totalSec >= 5)
                   ? `<span title="قراءة / استماع / حل">⏱️ <b class="ltr-isolate num-tab">${window.LBUtils.formatDurationCompact(stTime.totalSec)}</b> (📖 ${window.LBUtils.formatDurationCompact(stTime.readingSec)} • 🎧 ${window.LBUtils.formatDurationCompact(stTime.listeningSec)} • ✍️ ${window.LBUtils.formatDurationCompact(stTime.practiceSec)})</span>`
@@ -688,6 +689,7 @@ window.LBInsights = (function () {
       <!-- V14.0 Deep Flow Stars Achievements & Activity Time Split -->
       ${(() => {
         const totals = window.LBStorage.getMasteryAchievementTotals ? window.LBStorage.getMasteryAchievementTotals() : { white: 0, orange: 0, diamond: 0 };
+        const bfStats = window.LBStorage.getBlindfoldGlobalStats ? window.LBStorage.getBlindfoldGlobalStats() : { sessions: 0, storiesTested: 0, avgBestPct: null, blindQuizCount: 0 };
         const tb = window.LBStorage.getGlobalTimeBreakdown ? window.LBStorage.getGlobalTimeBreakdown() : { readingSec: 0, listeningSec: 0, practiceSec: 0, trackedTotal: 0 };
         const tot = Math.max(1, tb.trackedTotal);
         const rPct = tb.trackedTotal ? Math.round((tb.readingSec / tot) * 100) : 0;
@@ -714,6 +716,11 @@ window.LBInsights = (function () {
                 <span class="v14-star-ico">💎 ✓✓✓</span>
                 <strong class="ltr-isolate num-tab">${totals.diamond}</strong>
                 <small>نجمة ماسية (إملاء + استرجاع)</small>
+              </div>
+              <div class="v14-star-box is-blindfold">
+                <span class="v14-star-ico">🙈 استماع أعمى</span>
+                <strong class="ltr-isolate num-tab">${bfStats.avgBestPct !== null ? bfStats.avgBestPct + "%" : "—"}</strong>
+                <small>${bfStats.storiesTested} نص • ${bfStats.blindQuizCount} اختبار سمعي</small>
               </div>
             </div>
             <div class="v14-time-split-box">

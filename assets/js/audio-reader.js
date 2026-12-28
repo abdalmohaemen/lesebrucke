@@ -1,4 +1,4 @@
-/* LeseBrücke V14.2 — Flagship German Audio Studio & Blindfold Listening Engine
+/* LeseBrücke V14.4 — Flagship German Audio Studio & Blindfold Listening Engine
    - Ultra-Reliable Dual-Engine Playback:
        1) Offline Microsoft Neural HD MP3 (Florian HD / Seraphina HD / Conrad / Katja) + Millisecond Karaoke
        2) Resilient Web Speech TTS fallback (with Android post-cancel micro-delay & self-calibrating word tracker)
@@ -24,6 +24,7 @@ window.LBAudioReader = (function () {
 
   // Blindfold Listening Studio State
   let blindfoldMode = false;
+  let blindfoldQuizMode = false;
   let blindfoldPeekedCurrent = false;
   let blindfoldShowArabic = false;
   let blindfoldPeekedSet = new Set(); // Set of sentenceQueue indices peeked in this story pass
@@ -49,6 +50,7 @@ window.LBAudioReader = (function () {
   let rafId = null;
   let fallbackTimer = null;
   let speakDelayTimer = null;
+  let onstartWatchdogTimer = null;
   let activeWordEl = null;
   let activeSentEl = null;
   let msPerWeightUnit = 58;
@@ -240,27 +242,27 @@ window.LBAudioReader = (function () {
 
   function clearVisualHighlights() {
     if (activeWordEl) {
-      activeWordEl.classList.remove("tts-word-active");
+      activeWordEl.classList.remove("reading-word");
       activeWordEl = null;
     }
     if (activeSentEl) {
-      activeSentEl.classList.remove("tts-sent-active");
+      activeSentEl.classList.remove("reading-sent");
       activeSentEl = null;
     }
   }
 
   function highlightSentence(sentEl) {
     if (activeSentEl && activeSentEl !== sentEl) {
-      activeSentEl.classList.remove("tts-sent-active");
+      activeSentEl.classList.remove("reading-sent");
     }
     activeSentEl = sentEl || null;
     if (activeSentEl) {
-      activeSentEl.classList.add("tts-sent-active");
+      activeSentEl.classList.add("reading-sent");
       if (autoScroll && !blindfoldMode) {
         try {
           const rect = activeSentEl.getBoundingClientRect();
           const vh = window.innerHeight || 700;
-          if (rect.top < 86 || rect.bottom > vh - 175) {
+          if (rect.top < 86 || rect.bottom > vh - 190) {
             activeSentEl.scrollIntoView({ behavior: "smooth", block: "center" });
           }
         } catch (e) {}
@@ -270,16 +272,16 @@ window.LBAudioReader = (function () {
 
   function highlightWord(wordEl, isFirstOfSentence, wordIdxInSent = -1) {
     if (activeWordEl && activeWordEl !== wordEl) {
-      activeWordEl.classList.remove("tts-word-active");
+      activeWordEl.classList.remove("reading-word");
     }
     activeWordEl = wordEl || null;
     if (activeWordEl) {
-      activeWordEl.classList.add("tts-word-active");
+      activeWordEl.classList.add("reading-word");
       if (autoScroll && !blindfoldMode && !isFirstOfSentence) {
         try {
           const rect = activeWordEl.getBoundingClientRect();
           const vh = window.innerHeight || 700;
-          if (rect.top < 78 || rect.bottom > vh - 165) {
+          if (rect.top < 78 || rect.bottom > vh - 185) {
             activeWordEl.scrollIntoView({ behavior: "smooth", block: "center" });
           }
         } catch (e) {}
@@ -302,6 +304,7 @@ window.LBAudioReader = (function () {
     if (rafId) { cancelAnimationFrame(rafId); rafId = null; }
     if (fallbackTimer) { clearTimeout(fallbackTimer); fallbackTimer = null; }
     if (speakDelayTimer) { clearTimeout(speakDelayTimer); speakDelayTimer = null; }
+    if (onstartWatchdogTimer) { clearTimeout(onstartWatchdogTimer); onstartWatchdogTimer = null; }
     if (keepAliveTimer) { clearInterval(keepAliveTimer); keepAliveTimer = null; }
     if (mp3KaraokeRaf) { cancelAnimationFrame(mp3KaraokeRaf); mp3KaraokeRaf = null; }
     if (mp3LoopPauseTimer) { clearTimeout(mp3LoopPauseTimer); mp3LoopPauseTimer = null; }
@@ -331,11 +334,21 @@ window.LBAudioReader = (function () {
   }
 
   /* =========================================================
-     BLINDFOLD LISTENING STUDIO ("وضع الاستماع الأعمى" — V14.2)
+     BLINDFOLD LISTENING STUDIO ("وضع الاستماع الأعمى" — V14.4)
      ========================================================= */
+  function syncOpenMirrorPopoverIfVisible() {
+    const mirPop = document.getElementById("audioMirrorPopover");
+    if (!mirPop || !mirPop.classList.contains("open")) return;
+    const curSent = sentenceQueue[currentSentIdx] ? sentenceQueue[currentSentIdx].text : "";
+    const bar = document.getElementById("dockVoiceMirrorBar");
+    if (bar && window.LBLabs && curSent) {
+      window.LBLabs.wireVoiceMirrorBar(bar, curSent);
+    }
+  }
+
   function onActiveSentenceChanged(newIdx) {
     currentSentIdx = newIdx;
-    // Automatically conceal the text again when moving to a fresh sentence so pure ear training continues!
+    syncOpenMirrorPopoverIfVisible();
     if (blindfoldMode) {
       blindfoldPeekedCurrent = false;
       blindfoldShowArabic = false;
@@ -361,17 +374,157 @@ window.LBAudioReader = (function () {
     return out || esc(raw);
   }
 
+  function persistBlindfoldPassScore() {
+    const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    if (!story || !sentenceQueue.length || !window.LBStorage.recordBlindfoldResult) return;
+    const total = sentenceQueue.length;
+    const peekedCount = blindfoldPeekedSet.size;
+    const blindPct = Math.max(0, Math.round(((total - peekedCount) / total) * 100));
+    window.LBStorage.recordBlindfoldResult(story.id, blindPct, peekedCount, {});
+  }
+
+  function dismissPostListeningPrompt() {
+    const el = document.getElementById("postListeningPrompt");
+    if (el) {
+      el.classList.remove("open");
+      el.innerHTML = "";
+    }
+  }
+
+  function showPostListeningPrompt() {
+    const el = document.getElementById("postListeningPrompt");
+    const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    if (!el || !story || !story.exercises) return;
+
+    el.innerHTML = `
+      <div class="post-listen-card">
+        <div class="post-listen-head">
+          <div>
+            <strong>🎧 أحسنت! أنهيت الاستماع للنص بالكامل</strong>
+            <div style="font-size:12px; color:var(--text-secondary);">حابب تختبر فهمك الآن وتدخل على التدريبات مباشرةً؟</div>
+          </div>
+          <button type="button" class="icon-btn" id="plpCloseBtn" style="width:28px;height:28px;font-size:12px;" title="إغلاق">✕</button>
+        </div>
+        <div class="post-listen-actions">
+          <button type="button" class="btn btn-primary btn-sm" id="plpBlindQuizBtn" style="flex:1;">🙈 اختبر فهمك بالاستماع فقط (النص مخفي)</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="plpNormalQuizBtn">⚡ حل التدريبات مع النص</button>
+        </div>
+      </div>
+    `;
+    el.classList.add("open");
+    try { el.scrollIntoView({ behavior: "smooth", block: "nearest" }); } catch (e) {}
+
+    const closeBtn = el.querySelector("#plpCloseBtn");
+    if (closeBtn) closeBtn.addEventListener("click", dismissPostListeningPrompt);
+
+    const blindBtn = el.querySelector("#plpBlindQuizBtn");
+    if (blindBtn) {
+      blindBtn.addEventListener("click", () => {
+        dismissPostListeningPrompt();
+        enterBlindfoldQuizMode();
+      });
+    }
+
+    const normBtn = el.querySelector("#plpNormalQuizBtn");
+    if (normBtn) {
+      normBtn.addEventListener("click", () => {
+        dismissPostListeningPrompt();
+        const shell = document.getElementById("storyExercisesShell");
+        if (shell) {
+          try { shell.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+        }
+      });
+    }
+  }
+
+  function enterBlindfoldQuizMode() {
+    const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    if (!story) return;
+    dismissPostListeningPrompt();
+    blindfoldMode = false;
+    blindfoldQuizMode = true;
+    blindfoldCompletedSummary = false;
+    blindfoldPeekedCurrent = false;
+    blindfoldShowArabic = false;
+    renderBlindfoldStage();
+    if (window.LBQuiz && window.LBQuiz.renderExercises) window.LBQuiz.renderExercises(story);
+    const shell = document.getElementById("storyExercisesShell");
+    if (shell) {
+      setTimeout(() => {
+        try { shell.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+      }, 80);
+    }
+    window.LBApp.showToast("🎧 وضع اختبار الفهم السماعي فقط — النص مخفي لتختبر أذنك!");
+  }
+
+  function exitBlindfoldQuizMode(showFullText = true) {
+    if (!blindfoldQuizMode) return;
+    blindfoldQuizMode = false;
+    document.body.classList.remove("blindfold-quiz");
+    renderBlindfoldStage();
+    const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    if (story && window.LBQuiz && window.LBQuiz.renderExercises) window.LBQuiz.renderExercises(story);
+    if (showFullText) {
+      const paper = document.getElementById("readerPaper");
+      if (paper) {
+        try { paper.scrollIntoView({ behavior: "smooth", block: "start" }); } catch (e) {}
+      }
+    }
+  }
+
   function renderBlindfoldStage() {
     const stage = document.getElementById("blindfoldStage");
     if (!stage) return;
 
     document.body.classList.toggle("blindfold-listening", blindfoldMode);
+    document.body.classList.toggle("blindfold-quiz", blindfoldQuizMode);
+
     const tbBfBtn = document.getElementById("toggleBlindfoldBtn");
-    if (tbBfBtn) tbBfBtn.classList.toggle("active-blindfold", blindfoldMode);
+    if (tbBfBtn) tbBfBtn.classList.toggle("active-blindfold", blindfoldMode || blindfoldQuizMode);
     const dockBfBtn = document.getElementById("dockBlindfoldBtn");
     if (dockBfBtn) {
-      dockBfBtn.classList.toggle("active", blindfoldMode);
-      dockBfBtn.textContent = blindfoldMode ? "🙈 أعمى ✓" : "🙈 أعمى";
+      dockBfBtn.classList.toggle("active", blindfoldMode || blindfoldQuizMode);
+      dockBfBtn.textContent = blindfoldQuizMode ? "🎧 اختبار سمعي" : (blindfoldMode ? "🙈 أعمى ✓" : "🙈 أعمى");
+    }
+
+    // Compact Banner when inside Blind Listening Quiz Mode (Text hidden, Exercises visible!)
+    if (blindfoldQuizMode) {
+      const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+      const total = sentenceQueue.length;
+      const peekedCount = blindfoldPeekedSet.size;
+      const blindPct = total ? Math.max(0, Math.round(((total - peekedCount) / total) * 100)) : 100;
+      stage.innerHTML = `
+        <div class="bf-quiz-banner">
+          <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; flex-wrap:wrap;">
+            <div>
+              <div style="font-size:13.2px; font-weight:800; color:var(--accent);">🎧 اختبار الفهم بالاستماع فقط (النص مخفي)</div>
+              <div style="font-size:11.8px; color:var(--text-secondary);">أجب على التدريبات بالأسفل من ذاكرتك السماعية لـ «${esc(story ? story.titleAr : "")}» • فهمك السماعي: <b class="ltr-isolate num-tab">${blindPct}%</b></div>
+            </div>
+          </div>
+          <div style="display:flex; gap:7px; flex-wrap:wrap; margin-top:9px;">
+            <button type="button" class="btn btn-info btn-sm" id="bfqReplayAudioBtn">🎧 أعد سماع النص</button>
+            <button type="button" class="btn btn-secondary btn-sm" id="bfqBackToBlindBtn">🙈 العودة للاستماع الأعمى</button>
+            <button type="button" class="btn btn-primary btn-sm" id="bfqShowTextBtn" style="flex:1;">📖 إظهار النص الكامل</button>
+          </div>
+        </div>
+      `;
+      const repBtn = stage.querySelector("#bfqReplayAudioBtn");
+      if (repBtn) {
+        repBtn.addEventListener("click", () => {
+          isOpen = true;
+          jumpToSentenceIndex(0, true);
+        });
+      }
+      const backBtn = stage.querySelector("#bfqBackToBlindBtn");
+      if (backBtn) {
+        backBtn.addEventListener("click", () => {
+          blindfoldQuizMode = false;
+          setBlindfoldMode(true, false);
+        });
+      }
+      const showBtn = stage.querySelector("#bfqShowTextBtn");
+      if (showBtn) showBtn.addEventListener("click", () => exitBlindfoldQuizMode(true));
+      return;
     }
 
     if (!blindfoldMode) {
@@ -381,6 +534,7 @@ window.LBAudioReader = (function () {
 
     if (!sentenceQueue.length) buildSentenceQueue();
     const story = window.LBReader && window.LBReader.getCurrentStory ? window.LBReader.getCurrentStory() : null;
+    const hasExercises = !!(story && story.exercises);
     const total = sentenceQueue.length;
     const curItem = sentenceQueue[currentSentIdx] || null;
     const peekedCount = blindfoldPeekedSet.size;
@@ -390,7 +544,7 @@ window.LBAudioReader = (function () {
       ? (activeMp3Meta.labelAr || "صوت HD")
       : "صوت المتصفح";
 
-    // End-of-story Blindfold Mastery Summary Card!
+    // End-of-story Blindfold Mastery Summary Card (with Prominent Blind Exercises Prompt!)
     if (blindfoldCompletedSummary) {
       const peekedIdxs = Array.from(blindfoldPeekedSet).sort((a, b) => a - b);
       const tierCls = blindPct >= 85 ? "high" : (blindPct >= 65 ? "mid" : "low");
@@ -423,15 +577,28 @@ window.LBAudioReader = (function () {
             </p>
           </div>
 
+          ${hasExercises ? `
+            <div class="bf-quiz-prompt-box">
+              <strong style="display:block; font-size:14px; margin-bottom:4px;">⚡ حابب تختبر فهمك بالاستماع فقط الآن؟</strong>
+              <p style="margin:0 0 10px; font-size:12.2px; color:var(--text-secondary); line-height:1.55;">
+                ستُفتح لك تدريبات الدرس الآن <strong>مع إبقاء النص مخفياً</strong> حتى تختبر فهمك السماعي الحقيقي بدون قراءة!
+              </p>
+              <button type="button" class="btn btn-primary" id="bfStartBlindQuizBtn" style="width:100%;">⚡ نعم، ابدأ التدريبات بالاستماع فقط الآن ←</button>
+            </div>
+          ` : ""}
+
           ${peekedListHtml}
 
-          <div class="bf-action-row" style="margin-top:14px;">
-            ${peekedIdxs.length ? `<button type="button" class="btn btn-info" id="bfReplayPeekedOnlyBtn" style="flex:1;">🔁 أعد الاستماع للجمل المكشوفة فقط (${peekedIdxs.length})</button>` : ""}
-            <button type="button" class="btn btn-primary" id="bfExitToFullTextBtn" style="flex:1;">📖 إظهار النص الكامل والبدء بالقراءة</button>
+          <div class="bf-action-row" style="margin-top:8px;">
+            ${peekedIdxs.length ? `<button type="button" class="btn btn-info" id="bfReplayPeekedOnlyBtn" style="flex:1;">🔁 أعد الجمل المكشوفة فقط (${peekedIdxs.length})</button>` : ""}
+            <button type="button" class="btn btn-secondary" id="bfExitToFullTextBtn" style="flex:1;">📖 إظهار النص الكامل</button>
           </div>
-          <button type="button" class="btn btn-secondary btn-sm" id="bfRestartFullBlindBtn" style="width:100%; margin-top:8px;">↺ جولة استماع أعمى جديدة من البداية</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="bfRestartFullBlindBtn" style="width:100%; margin-top:6px;">↺ جولة استماع أعمى جديدة من البداية</button>
         </div>
       `;
+
+      const startQuizBtn = stage.querySelector("#bfStartBlindQuizBtn");
+      if (startQuizBtn) startQuizBtn.addEventListener("click", enterBlindfoldQuizMode);
 
       stage.querySelectorAll("[data-bf-jump]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -548,18 +715,20 @@ window.LBAudioReader = (function () {
         </div>
 
         <div class="bf-studio-footer">
-          <div style="display:flex; gap:8px; align-items:center; flex-wrap:wrap;">
+          <div style="display:flex; gap:7px; align-items:center; flex-wrap:wrap;">
             <span style="font-size:11.6px; color:var(--text-secondary);">🎙️ ${esc(voiceLabel)}</span>
             ${peekedCount > 0 ? `<button type="button" class="bf-link-btn" id="bfTogglePeekLogBtn">👁️ المكشوفة (${peekedCount}) ${blindfoldShowPeekLog ? "▴" : "▾"}</button>` : ""}
           </div>
-          <button type="button" class="bf-link-btn is-exit" id="bfExitModeBtn">📖 إظهار النص الكامل</button>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            ${hasExercises ? `<button type="button" class="bf-link-btn is-quiz" id="bfQuickBlindQuizBtn">⚡ حل التدريبات بدون نص</button>` : ""}
+            <button type="button" class="bf-link-btn is-exit" id="bfExitModeBtn">📖 إظهار النص</button>
+          </div>
         </div>
 
         ${peekLogHtml}
       </div>
     `;
 
-    // Wire Blindfold Stage interactive buttons
     const peekBtn = stage.querySelector("#bfTogglePeekBtn");
     if (peekBtn) {
       peekBtn.addEventListener("click", () => {
@@ -575,9 +744,7 @@ window.LBAudioReader = (function () {
     }
 
     const replayBtn = stage.querySelector("#bfReplaySentenceBtn");
-    if (replayBtn) {
-      replayBtn.addEventListener("click", () => replayCurrentSentence());
-    }
+    if (replayBtn) replayBtn.addEventListener("click", () => replayCurrentSentence());
 
     const showArBtn = stage.querySelector("#bfShowArabicBtn");
     if (showArBtn) {
@@ -586,6 +753,9 @@ window.LBAudioReader = (function () {
         renderBlindfoldStage();
       });
     }
+
+    const quickQuizBtn = stage.querySelector("#bfQuickBlindQuizBtn");
+    if (quickQuizBtn) quickQuizBtn.addEventListener("click", enterBlindfoldQuizMode);
 
     const exitBtn = stage.querySelector("#bfExitModeBtn");
     if (exitBtn) exitBtn.addEventListener("click", () => setBlindfoldMode(false));
@@ -626,6 +796,8 @@ window.LBAudioReader = (function () {
     }
 
     blindfoldMode = next;
+    blindfoldQuizMode = false;
+    dismissPostListeningPrompt();
     blindfoldPeekedCurrent = false;
     blindfoldShowArabic = false;
     blindfoldCompletedSummary = false;
@@ -654,6 +826,11 @@ window.LBAudioReader = (function () {
   }
 
   function toggleBlindfoldMode() {
+    if (blindfoldQuizMode) {
+      setBlindfoldMode(true, false);
+      window.LBApp.showToast("🙈 عدت إلى شاشة الاستماع الأعمى");
+      return;
+    }
     setBlindfoldMode(!blindfoldMode, !blindfoldMode);
   }
 
@@ -760,10 +937,12 @@ window.LBAudioReader = (function () {
       stopPlayback(false);
       currentSentIdx = 0;
       if (blindfoldMode) {
+        persistBlindfoldPassScore();
         blindfoldCompletedSummary = true;
         renderBlindfoldStage();
-      } else {
+      } else if (!blindfoldQuizMode) {
         window.LBApp.showToast("انتهت القراءة الصوتية للقصة بنجاح 🎧✓");
+        showPostListeningPrompt();
       }
       updateDockUI();
       return;
@@ -771,9 +950,12 @@ window.LBAudioReader = (function () {
 
     const sentChanged = idx !== currentSentIdx;
     currentSentIdx = idx;
-    if (sentChanged && blindfoldMode) {
-      blindfoldPeekedCurrent = false;
-      blindfoldShowArabic = false;
+    if (sentChanged) {
+      syncOpenMirrorPopoverIfVisible();
+      if (blindfoldMode) {
+        blindfoldPeekedCurrent = false;
+        blindfoldShowArabic = false;
+      }
     }
     if (idx === 0) window.LBStorage.recordSkillActivity("audioPlays", 1);
 
@@ -922,6 +1104,12 @@ window.LBAudioReader = (function () {
       if (mySession !== playSessionId) return;
       try {
         window.speechSynthesis.speak(utter);
+        onstartWatchdogTimer = setTimeout(() => {
+          if (mySession === playSessionId && isPlaying && !isPaused && startedAt === 0 && !hasNativeBoundary) {
+            startedAt = performance.now();
+            startFallbackTicker();
+          }
+        }, 350);
       } catch (e) {
         isPlaying = false;
         updateDockUI();
@@ -962,6 +1150,7 @@ window.LBAudioReader = (function () {
     currentSentIdx = clamped;
     if (autoPlay) speakSentenceAt(clamped);
     else {
+      syncOpenMirrorPopoverIfVisible();
       if (sentenceQueue[clamped]) highlightSentence(sentenceQueue[clamped].el);
       updateDockUI();
     }
@@ -1055,8 +1244,10 @@ window.LBAudioReader = (function () {
     stopPlayback(true);
     isOpen = false;
     closeAllPopovers();
-    if (blindfoldMode) {
+    dismissPostListeningPrompt();
+    if (blindfoldMode || blindfoldQuizMode) {
       blindfoldMode = false;
+      blindfoldQuizMode = false;
       blindfoldPeekedCurrent = false;
       blindfoldShowArabic = false;
       blindfoldCompletedSummary = false;
@@ -1109,7 +1300,8 @@ window.LBAudioReader = (function () {
     return true;
   }
 
-  function startFromParagraph(pIdx) {
+  async function startFromParagraph(pIdx) {
+    if (mp3LoadPromise) { try { await mp3LoadPromise; } catch (e) {} }
     isOpen = true;
     buildSentenceQueue();
     refreshVoices();
@@ -1117,7 +1309,8 @@ window.LBAudioReader = (function () {
     jumpToSentenceIndex(targetIdx, true);
   }
 
-  function startFromSentence(pIdx, sIdx) {
+  async function startFromSentence(pIdx, sIdx) {
+    if (mp3LoadPromise) { try { await mp3LoadPromise; } catch (e) {} }
     isOpen = true;
     buildSentenceQueue();
     refreshVoices();
@@ -1144,7 +1337,9 @@ window.LBAudioReader = (function () {
 
   function onStoryChanged() {
     stopPlayback(true);
+    dismissPostListeningPrompt();
     blindfoldMode = false;
+    blindfoldQuizMode = false;
     blindfoldPeekedCurrent = false;
     blindfoldShowArabic = false;
     blindfoldPeekedSet.clear();
@@ -1160,7 +1355,7 @@ window.LBAudioReader = (function () {
   }
 
   function onLeaveReader() {
-    if (isPlaying || isOpen || blindfoldMode) {
+    if (isPlaying || isOpen || blindfoldMode || blindfoldQuizMode) {
       closeDock();
     }
   }
@@ -1420,11 +1615,13 @@ window.LBAudioReader = (function () {
       lastRenderedProgressText = "";
 
       if (blindfoldMode) {
+        persistBlindfoldPassScore();
         blindfoldPeekReviewList = null;
         blindfoldCompletedSummary = true;
         renderBlindfoldStage();
-      } else {
+      } else if (!blindfoldQuizMode) {
         window.LBApp.showToast("انتهى تشغيل الصوت العصبي للقصة 🎧✓");
+        showPostListeningPrompt();
       }
       updateDockUI();
     });
@@ -1541,6 +1738,10 @@ window.LBAudioReader = (function () {
   }
 
   function unloadActiveMp3() {
+    stopInlineGerman();
+    if (clipAudioEl) {
+      try { clipAudioEl.pause(); clipAudioEl.removeAttribute("src"); clipAudioEl.dataset.boundUrl = ""; clipAudioEl.load(); } catch (e) {}
+    }
     if (audioEl) {
       try { audioEl.pause(); audioEl.removeAttribute("src"); audioEl.load(); } catch (e) {}
     }
@@ -1976,18 +2177,82 @@ window.LBAudioReader = (function () {
     });
   }
 
-  // Speak a single German sentence directly INSIDE a popup (Sentence Inspector / AI Examples) with word highlighting!
+  /* =========================================================
+     HYBRID HD NEURAL CLIP + INLINE GERMAN SPEAKER (V14.4)
+     - Automatically plays the studio-pure Florian/Seraphina HD MP3 clip (exact millisecond slice!)
+       inside Dictation, Shadowing Mirror, Sentence Inspector & Back-Translation whenever available!
+     - Uses a dedicated secondary `clipAudioEl` so main reader playback position is NEVER disturbed!
+     - Falls back smoothly to Web Speech TTS for AI examples or stories without downloaded HD audio.
+     ========================================================= */
   let inlineSessionId = 0;
   let inlinePlaying = false;
   let inlineRaf = null;
   let inlineTimer = null;
   let inlineOnEndCb = null;
+  let clipAudioEl = null;
+
+  function normClipText(s) {
+    return String(s || "")
+      .toLowerCase()
+      .replace(/[^a-zäöüßéèêàáâîïôû0-9]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function findHdClipForGermanText(rawText) {
+    if (!activeMp3Url || !activeMp3Timings || !Array.isArray(activeMp3Timings.sentences) || !activeMp3Timings.sentences.length) {
+      return null;
+    }
+    if (!sentenceQueue.length) buildSentenceQueue();
+    if (!sentenceQueue.length) return null;
+
+    const target = normClipText(rawText);
+    if (!target) return null;
+
+    let hitIdx = -1;
+    for (let i = 0; i < sentenceQueue.length; i++) {
+      if (normClipText(sentenceQueue[i].text) === target) {
+        hitIdx = i;
+        break;
+      }
+    }
+    // High-confidence fuzzy match in case of minor punctuation/whitespace difference
+    if (hitIdx < 0 && target.length >= 16) {
+      for (let i = 0; i < sentenceQueue.length; i++) {
+        const cand = normClipText(sentenceQueue[i].text);
+        if (!cand) continue;
+        const ratio = Math.min(cand.length, target.length) / Math.max(cand.length, target.length);
+        if (ratio >= 0.88 && (cand.includes(target) || target.includes(cand))) {
+          hitIdx = i;
+          break;
+        }
+      }
+    }
+    if (hitIdx < 0 || !activeMp3Timings.sentences[hitIdx]) return null;
+
+    const sBound = activeMp3Timings.sentences[hitIdx];
+    const sWords = Array.isArray(activeMp3Timings.words)
+      ? activeMp3Timings.words.filter((w) => w.sIdx === hitIdx)
+      : [];
+    return { sIdx: hitIdx, startMs: Number(sBound.startMs || 0), endMs: Number(sBound.endMs || 0), words: sWords };
+  }
+
+  function ensureClipAudioEl() {
+    if (!clipAudioEl) {
+      clipAudioEl = new Audio();
+      clipAudioEl.preload = "auto";
+    }
+    return clipAudioEl;
+  }
 
   function stopInlineGerman() {
     inlineSessionId++;
     inlinePlaying = false;
     if (inlineRaf) { cancelAnimationFrame(inlineRaf); inlineRaf = null; }
     if (inlineTimer) { clearTimeout(inlineTimer); inlineTimer = null; }
+    if (clipAudioEl) {
+      try { clipAudioEl.pause(); } catch (e) {}
+    }
     if ("speechSynthesis" in window) {
       try { window.speechSynthesis.cancel(); } catch (e) {}
     }
@@ -1998,16 +2263,17 @@ window.LBAudioReader = (function () {
     }
   }
 
-  function speakInlineGerman(text, opts = {}) {
-    if (!("speechSynthesis" in window) || !text) return;
-    if (isPlaying) stopPlayback(false);
-    stopInlineGerman();
+  function speakInlineViaWebSpeech(cleanText, opts, myId) {
+    if (!("speechSynthesis" in window)) {
+      if (myId === inlineSessionId) {
+        inlinePlaying = false;
+        const cb = inlineOnEndCb;
+        inlineOnEndCb = null;
+        if (cb) try { cb(); } catch (e) {}
+      }
+      return;
+    }
 
-    const myId = ++inlineSessionId;
-    inlinePlaying = true;
-    inlineOnEndCb = opts.onEnd || null;
-
-    const cleanText = String(text).replace(/\s+/g, " ").trim();
     const utter = new SpeechSynthesisUtterance(cleanText);
     utter.lang = "de-DE";
     utter.rate = typeof opts.rate === "number" ? opts.rate : rate;
@@ -2089,6 +2355,101 @@ window.LBAudioReader = (function () {
     try { window.speechSynthesis.speak(utter); } catch (e) { finish(); }
   }
 
+  function speakInlineGerman(text, opts = {}) {
+    if (!text) return false;
+    if (isPlaying) stopPlayback(false);
+    stopInlineGerman();
+
+    const myId = ++inlineSessionId;
+    inlinePlaying = true;
+    inlineOnEndCb = opts.onEnd || null;
+
+    const cleanText = String(text).replace(/\s+/g, " ").trim();
+    const hdClip = (opts.forceDeviceTts !== true) ? findHdClipForGermanText(cleanText) : null;
+
+    // PATH 1: Studio-Pure Florian/Seraphina HD MP3 Exact Sentence Slice!
+    if (hdClip && activeMp3Url) {
+      const cel = ensureClipAudioEl();
+      const targetRate = Math.max(0.5, Math.min(1.5, typeof opts.rate === "number" ? opts.rate : rate));
+      const startSec = Math.max(0, (hdClip.startMs - 25) / 1000);
+      const endMsLimit = hdClip.endMs + 95;
+      const onWord = typeof opts.onWord === "function" ? opts.onWord : null;
+      const clipWords = hdClip.words || [];
+
+      const finishHdClip = () => {
+        if (myId !== inlineSessionId) return;
+        inlinePlaying = false;
+        if (inlineRaf) { cancelAnimationFrame(inlineRaf); inlineRaf = null; }
+        try { cel.pause(); } catch (e) {}
+        if (inlineOnEndCb) {
+          const cb = inlineOnEndCb;
+          inlineOnEndCb = null;
+          try { cb(); } catch (e) {}
+        }
+      };
+
+      const startSlicePlayback = () => {
+        if (myId !== inlineSessionId || !inlinePlaying) return;
+        try {
+          cel.playbackRate = targetRate;
+          cel.currentTime = startSec;
+        } catch (e) {}
+        cel.play().then(() => {
+          if (myId !== inlineSessionId || !inlinePlaying) {
+            try { cel.pause(); } catch (e) {}
+            return;
+          }
+          let lastW = -1;
+          const step = () => {
+            if (myId !== inlineSessionId || !inlinePlaying) return;
+            const nowMs = (cel.currentTime || 0) * 1000;
+            if (onWord && clipWords.length) {
+              let hitW = 0;
+              for (let i = 0; i < clipWords.length; i++) {
+                if (nowMs >= clipWords[i].startMs - 20) hitW = clipWords[i].wIdx;
+                else break;
+              }
+              if (hitW !== lastW) {
+                lastW = hitW;
+                onWord(hitW);
+              }
+            }
+            if (cel.ended || nowMs >= endMsLimit) {
+              finishHdClip();
+              return;
+            }
+            inlineRaf = requestAnimationFrame(step);
+          };
+          inlineRaf = requestAnimationFrame(step);
+        }).catch(() => {
+          if (myId === inlineSessionId && inlinePlaying) {
+            speakInlineViaWebSpeech(cleanText, opts, myId);
+          }
+        });
+      };
+
+      if (cel.dataset.boundUrl !== activeMp3Url) {
+        cel.dataset.boundUrl = activeMp3Url;
+        cel.src = activeMp3Url;
+        cel.load();
+      }
+      if (cel.readyState >= 1) {
+        startSlicePlayback();
+      } else {
+        const onReady = () => {
+          cel.removeEventListener("loadedmetadata", onReady);
+          startSlicePlayback();
+        };
+        cel.addEventListener("loadedmetadata", onReady);
+      }
+      return true;
+    }
+
+    // PATH 2: Seamless Web Speech Fallback (AI examples or stories without downloaded HD MP3)
+    speakInlineViaWebSpeech(cleanText, opts, myId);
+    return false;
+  }
+
   return {
     init,
     openMp3Modal,
@@ -2101,6 +2462,8 @@ window.LBAudioReader = (function () {
     hasActiveTimings: () => !!(activeMp3Timings && activeMp3Timings.words && activeMp3Timings.words.length),
     speakInlineGerman,
     stopInlineGerman,
+    hasHdClipForText: (txt) => !!findHdClipForGermanText(txt),
+    isUsingHdAudio: () => !!(activeMp3Url && activeMp3Meta),
     isInlinePlaying: () => inlinePlaying,
     openDock,
     closeDock,
@@ -2111,6 +2474,9 @@ window.LBAudioReader = (function () {
     setBlindfoldMode,
     toggleBlindfoldMode,
     isBlindfoldMode: () => blindfoldMode,
+    isBlindfoldQuizMode: () => blindfoldQuizMode,
+    enterBlindfoldQuizMode,
+    exitBlindfoldQuizMode,
     startFromParagraph,
     startFromSentence,
     onStoryChanged,

@@ -569,6 +569,7 @@ window.LBApp = (function () {
       if (mast.whiteStarAt) starBadges.push(`<span class="m-star-pill is-white" title="نجمة بيضاء: Cloze + الأجناس">☆ ✓✓</span>`);
       if (mast.orangeStarAt) starBadges.push(`<span class="m-star-pill is-orange" title="نجمة برتقالية: حروف الجر + الكلمات الأساسية">🟠★</span>`);
       if (mast.diamondStarAt) starBadges.push(`<span class="m-star-pill is-diamond" title="نجمة ماسية: الإملاء + الاسترجاع العكسي">💎 ✓✓✓</span>`);
+      if (typeof mast.blindfoldBestPct === "number") starBadges.push(`<span class="m-star-pill is-blindfold" title="أعلى نسبة فهم سماعي أعمى">🙈 ${mast.blindfoldBestPct}%${mast.blindfoldQuizPassed ? " ✓" : ""}</span>`);
 
       const masteryTimeRowHtml = (starBadges.length || stTime.totalSec >= 5)
         ? `<div class="story-card-mastery-row">

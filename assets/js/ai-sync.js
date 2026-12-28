@@ -1,4 +1,4 @@
-/* LeseBrücke V14.2 Detailed Professional AI Pedagogical Sync Engine */
+/* LeseBrücke V14.4 Detailed Professional AI Pedagogical Sync Engine */
 window.LBAiSync = (function () {
   function fmtMins(sec) {
     sec = Math.max(0, Math.floor(sec || 0));
@@ -71,11 +71,12 @@ window.LBAiSync = (function () {
       if (mast && mast.orangeStarAt) starTags.push("ORANGE_STAR");
       if (mast && mast.diamondStarAt) starTags.push("DIAMOND_STAR");
       const starStr = starTags.length ? ` | Stars: [${starTags.join("+")}]` : "";
+      const bfStr = (mast && typeof mast.blindfoldBestPct === "number") ? ` | BlindEar: ${mast.blindfoldBestPct}%${mast.blindfoldQuizPassed ? "+BLIND_QUIZ_OK" : ""}` : "";
       const stTime = window.LBStorage.getStoryTimeBreakdown ? window.LBStorage.getStoryTimeBreakdown(story.id) : null;
       const timeStr = (stTime && stTime.totalSec >= 10)
         ? ` | Time: ${fmtMins(stTime.totalSec)} (Read:${fmtMins(stTime.readingSec)}/Listen:${fmtMins(stTime.listeningSec)}/Practice:${fmtMins(stTime.practiceSec)})`
         : "";
-      return `  - ${story.id} | "${story.titleDe}" | Level: ${story.level} | Cat: ${story.category || "daily"} | ~${words}w | Status: ${stTag} | Vocab: ${perf.vocabSolved}/${perf.vocabTotal} | Quiz: ${perf.quizRight}/${perf.quizTotal} | ErrorRate: ${perf.errorRate}%${flStr}${starStr}${timeStr}`;
+      return `  - ${story.id} | "${story.titleDe}" | Level: ${story.level} | Cat: ${story.category || "daily"} | ~${words}w | Status: ${stTag} | Vocab: ${perf.vocabSolved}/${perf.vocabTotal} | Quiz: ${perf.quizRight}/${perf.quizTotal} | ErrorRate: ${perf.errorRate}%${flStr}${starStr}${bfStr}${timeStr}`;
     });
     const omittedCount = perfs.length - pickedDiag.length;
     if (omittedCount > 0) {
@@ -146,7 +147,7 @@ window.LBAiSync = (function () {
 
     return [
       "================================================================",
-      "  LESEBRÜCKE V14.2 PRO — MASTER PEDAGOGICAL AI SYNC DOSSIER",
+      "  LESEBRÜCKE V14.4 PRO — MASTER PEDAGOGICAL AI SYNC DOSSIER",
       "================================================================",
       "",
       "[1. LEARNER METADATA & STUDY VELOCITY]",
@@ -167,6 +168,7 @@ window.LBAiSync = (function () {
         const lPct = tb.trackedTotal ? Math.round((tb.listeningSec / tot) * 100) : 0;
         const pPct = tb.trackedTotal ? Math.max(0, 100 - rPct - lPct) : 0;
         const bt = state.btTelemetry || { sessions: 0, avgHintRatio: 0, hardWordHints: [] };
+        const bfG = window.LBStorage.getBlindfoldGlobalStats ? window.LBStorage.getBlindfoldGlobalStats() : { sessions: 0, storiesTested: 0, avgBestPct: null, blindQuizCount: 0 };
         const writingSamples = Object.entries(writingsObj || {})
           .filter(([, w]) => w && w.text && w.text.trim().length > 12)
           .sort((a, b) => (b[1].updatedAt || 0) - (a[1].updatedAt || 0))
@@ -176,6 +178,7 @@ window.LBAiSync = (function () {
         const out = [
           `- Time Distribution (Per-Story Tracked): Read ${fmtMins(tb.readingSec)} (${rPct}%) | Listen ${fmtMins(tb.listeningSec)} (${lPct}%) | Active Practice ${fmtMins(tb.practiceSec)} (${pPct}%)`,
           `- Deep Flow Mastery Stars: White(Cloze+Gender)=${totals.white} | Orange(Preps+Primary)=${totals.orange} | Diamond(Dictation+BackTrans)=${totals.diamond}`,
+          `- Blindfold Listening Ear Comprehension: ${bfG.avgBestPct !== null ? `${bfG.avgBestPct}% avg across ${bfG.storiesTested} stories (${bfG.sessions} runs, ${bfG.blindQuizCount} blind-only quizzes passed)` : "Not tested yet"}`,
           `- Adaptive Back-Translation Telemetry: ${bt.sessions || 0} sessions | Final Hint Dependency: ${bt.avgHintRatio || 0}%${(bt.hardWordHints && bt.hardWordHints.length) ? ` | Words/Adverbs needing hints: ${bt.hardWordHints.slice(0, 14).join(", ")}` : ""}`
         ];
         if (writingSamples.length) {
@@ -217,7 +220,7 @@ window.LBAiSync = (function () {
       "4. Mark primary target words inline as `[[id|surface]]` (7-10 words depending on level) and provide 20-30 `secondaryVocab` entries (`{ word: conciseArabicMeaning }`).",
       "5. Provide exact 1-to-1 `paragraphTranslationsAr` AND `sentences` (array per paragraph of `{ de, ar, isComplex?, ruleTitle?, chunks?[{part,role}], explanationAr?, miniExercise?{promptDe,promptAr,options,correctIndex,feedbackAr} }`) where `sentences[p]` concatenates cleanly to the clean text of `paragraphs[p]`.",
       "6. Include focused `exercises`: `comprehension` (3), `grammar` (2 cloze + 2 tap-to-order), `transfer` (3-4 new-context sentences).",
-      "7. Output ONE single copy-pasteable JSON array `[storyA, storyB, ...]` ready for direct batch import via LeseBrücke V14.2 `＋` button."
+      "7. Output ONE single copy-pasteable JSON array `[storyA, storyB, ...]` ready for direct batch import via LeseBrücke V14.4 `＋` button."
     ].join("\n");
   }
 
@@ -247,14 +250,14 @@ window.LBAiSync = (function () {
 
     const nextNum = String(stories.length + 1).padStart(2, "0");
     return [
-      `=== LeseBrücke V14.2 COMPACT SYNC ===`,
+      `=== LeseBrücke V14.4 COMPACT SYNC ===`,
       `Stories: ${completed.length}/${stories.length} done | Categories: ${categories}`,
       `Weak Vocab (RECYCLE): ${weak.slice(0, 30).join(", ") || "None"}`,
       `Looked-Up Vocab: ${custom.slice(0, 20).join(" | ") || "None"}`,
       `Mastered (${mastered.length}): ${mastered.slice(0, 25).join(", ") || "None"}`,
       `Grammar: ${grammarLines.slice(0, 12).join(" | ") || "None"}`,
       `Built-in Anki SRS: ${(state.ankiStats && state.ankiStats.totalReviews) || 0} reviews | Hard Leech Words: ${((state.ankiStats && state.ankiStats.recentHardWords) || []).slice(0, 12).join(", ") || "None"}`,
-      `REQUEST: Write next story/stories from story-${nextNum} using LeseBrücke V14.2 JSON array schema (98% rule, secondaryVocab, paragraphTranslationsAr, sentences w/ syntax chunks & miniExercise, exercises).`
+      `REQUEST: Write next story/stories from story-${nextNum} using LeseBrücke V14.4 JSON array schema (98% rule, secondaryVocab, paragraphTranslationsAr, sentences w/ syntax chunks & miniExercise, exercises).`
     ].join("\n");
   }
 

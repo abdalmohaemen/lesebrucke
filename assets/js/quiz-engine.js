@@ -254,6 +254,14 @@ window.LBQuiz = (function () {
         </div>
       `;
 
+      const wasBlindQuiz = !!(window.LBAudioReader && window.LBAudioReader.isBlindfoldQuizMode && window.LBAudioReader.isBlindfoldQuizMode());
+      const blindVictoryBanner = wasBlindQuiz
+        ? `<div style="margin:8px 0 11px; padding:10px 12px; border-radius:12px; background:var(--success-soft); border:1.5px solid var(--success-border); color:var(--success); font-size:12.8px; font-weight:800;">
+            🎧 إنجاز سماعي رائع! أنهيت التدريبات بالاعتماد على الاستماع فقط بدون قراءة النص!
+            <div style="margin-top:8px;"><button type="button" class="btn btn-primary btn-sm" id="quizRevealFullTextBtn">📖 إظهار النص الكامل الآن للمراجعة</button></div>
+          </div>`
+        : "";
+
       completeHtml = `
         <div class="quiz-complete-card" id="quizAllDoneCard">
           <h4>🎉 أحسنت! أنهيت جميع اختبارات هذا الدرس</h4>
@@ -263,6 +271,7 @@ window.LBQuiz = (function () {
             if (!fl) return "";
             return `<div style="margin:8px 0 12px;"><span class="fluency-pill ${fl.tier}">🎯 مقياس الفهم الحقيقي: <b class="ltr-isolate num-tab">${fl.pct}%</b> — ${esc(fl.verdictAr)}</span></div>`;
           })()}
+          ${blindVictoryBanner}
           ${deepFlowCardHtml}
           ${nextPromptHtml}
           <div style="display:flex; gap:8px; justify-content:center; flex-wrap:wrap; margin-top:8px;">
@@ -352,6 +361,14 @@ window.LBQuiz = (function () {
       });
     }
 
+    const revealFullTextBtn = shell.querySelector("#quizRevealFullTextBtn");
+    if (revealFullTextBtn) {
+      revealFullTextBtn.addEventListener("click", () => {
+        if (window.LBAudioReader && window.LBAudioReader.exitBlindfoldQuizMode) {
+          window.LBAudioReader.exitBlindfoldQuizMode(true);
+        }
+      });
+    }
     const doneBuiltInBtn = shell.querySelector("#quizDoneBuiltInAnkiBtn");
     if (doneBuiltInBtn) {
       doneBuiltInBtn.addEventListener("click", () => {
@@ -417,6 +434,9 @@ window.LBQuiz = (function () {
     if (allDone) {
       const wasDoneBefore = window.LBStorage.isStoryCompleted(activeStory.id);
       window.LBStorage.setStoryCompleted(activeStory.id, true);
+      if (window.LBAudioReader && window.LBAudioReader.isBlindfoldQuizMode && window.LBAudioReader.isBlindfoldQuizMode() && window.LBStorage.recordBlindfoldResult) {
+        window.LBStorage.recordBlindfoldResult(activeStory.id, null, null, { quizPassed: true });
+      }
       if (window.LBReader && window.LBReader.updateDoneButton) window.LBReader.updateDoneButton();
       window.LBApp.refreshCounters();
       if (!wasDoneBefore && window.LBSfx) {

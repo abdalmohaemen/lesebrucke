@@ -4129,3 +4129,194 @@ body.blindfold-listening #writingLabShell {
     font-size: 11px;
   }
 }
+
+
+/* =========================================================
+   V14.3 BLIND LISTENING QUIZ MODE + POST-LISTENING PROMPT + STUDIO SHADOWING
+   ========================================================= */
+body.blindfold-quiz .blindfold-stage {
+  display: block;
+  animation: fadeSlide 0.22s var(--ease-spring);
+}
+
+body.blindfold-quiz #readerTextContainer,
+body.blindfold-quiz .reader-hint-bar,
+body.blindfold-quiz .gender-legend-bar,
+body.blindfold-quiz .cloze-bar,
+body.blindfold-quiz .sentence-mode-banner {
+  display: none !important;
+}
+
+.bf-quiz-banner {
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: linear-gradient(145deg, var(--bg-elevated) 0%, rgba(225, 29, 72, 0.08) 100%);
+  border: 1.5px solid var(--accent-border);
+}
+
+.bf-quiz-prompt-box {
+  padding: 13px 14px;
+  border-radius: 15px;
+  background: linear-gradient(135deg, var(--bg-elevated) 0%, rgba(225, 29, 72, 0.09) 100%);
+  border: 1.5px solid var(--accent-border);
+  text-align: right;
+}
+
+.bf-link-btn.is-quiz {
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.post-listening-prompt {
+  display: none;
+  margin: 14px 0;
+}
+
+.post-listening-prompt.open {
+  display: block;
+  animation: popIn 0.24s var(--ease-spring);
+}
+
+.post-listen-card {
+  background: linear-gradient(135deg, var(--bg-card) 0%, rgba(225, 29, 72, 0.08) 100%);
+  border: 1.5px solid var(--accent-border);
+  border-radius: 18px;
+  padding: 14px 15px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.post-listen-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
+}
+
+.post-listen-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* Studio Shadowing Mirror & Pronunciation Checker */
+.mirror-studio-wrap {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.mirror-btn-row {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+}
+
+.mirror-check-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 11px;
+  border-radius: 10px;
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--info);
+  font-size: 12.2px;
+  font-weight: 800;
+  transition: all 0.16s ease;
+}
+
+.mirror-check-btn.recording {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: #fff;
+  animation: audioPulse 1.4s infinite;
+}
+
+.mirror-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 10px;
+  background: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+}
+
+.mirror-live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger);
+  animation: audioPulse 1.2s infinite;
+  flex-shrink: 0;
+}
+
+.mirror-meter-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 22px;
+}
+
+.mirror-meter-bars span {
+  width: 4px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: height 0.08s ease;
+}
+
+.mirror-verdict-box {
+  width: 100%;
+}
+
+.mirror-verdict-card {
+  padding: 9px 11px;
+  border-radius: 12px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+}
+
+.mirror-verdict-card.is-ok {
+  border-color: var(--success-border);
+  background: var(--success-soft);
+}
+
+.mirror-verdict-card.is-mid {
+  border-color: var(--warning-border);
+  background: var(--warning-soft);
+}
+
+.mirror-verdict-card.is-err {
+  border-color: rgba(239, 68, 68, 0.4);
+  background: rgba(239, 68, 68, 0.08);
+}
+
+
+/* V14.4 Shadowing Mirror Listen HD & Slow Buttons */
+.mirror-listen-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-weight: 800;
+  transition: all 0.16s ease;
+}
+
+.mirror-listen-btn:hover {
+  border-color: var(--accent-border);
+  color: var(--accent);
+}
+
+.mirror-listen-btn.is-slow {
+  color: var(--text-secondary);
+}

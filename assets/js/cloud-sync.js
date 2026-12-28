@@ -121,7 +121,7 @@ window.LBCloudSync = (function () {
     copy.lastUpdatedAt = Math.max(Number(copy.lastUpdatedAt || 0), now);
     return {
       schema: "lesebruecke-cloud-v3",
-      appVersion: "14.2",
+      appVersion: "14.4",
       syncedAt: copy.lastUpdatedAt,
       uploadedAt: now,
       state: copy
@@ -509,6 +509,11 @@ window.LBCloudSync = (function () {
       const lHint = typeof lm.backTransHintRatio === "number" ? lm.backTransHintRatio : null;
       const rHint = typeof rm.backTransHintRatio === "number" ? rm.backTransHintRatio : null;
       const bestHint = (lHint !== null && rHint !== null) ? Math.min(lHint, rHint) : (lHint !== null ? lHint : rHint);
+      const lBf = typeof lm.blindfoldBestPct === "number" ? lm.blindfoldBestPct : null;
+      const rBf = typeof rm.blindfoldBestPct === "number" ? rm.blindfoldBestPct : null;
+      const bestBf = (lBf !== null && rBf !== null) ? Math.max(lBf, rBf) : (lBf !== null ? lBf : rBf);
+      const lBfSess = Number(lm.blindfoldSessions || 0);
+      const rBfSess = Number(rm.blindfoldSessions || 0);
       const minPos = (a, b) => (a && b) ? Math.min(a, b) : (a || b || 0);
       mergedStoryMastery[sid] = {
         clozeGeneral: !!(lm.clozeGeneral || rm.clozeGeneral),
@@ -519,6 +524,10 @@ window.LBCloudSync = (function () {
         dictationBestPct: Math.max(Number(lm.dictationBestPct || 0), Number(rm.dictationBestPct || 0)),
         backTransPassed: !!(lm.backTransPassed || rm.backTransPassed),
         backTransHintRatio: bestHint,
+        blindfoldBestPct: bestBf,
+        blindfoldSessions: Math.max(lBfSess, rBfSess),
+        blindfoldLastPeekedCount: lBfSess >= rBfSess ? Number(lm.blindfoldLastPeekedCount || 0) : Number(rm.blindfoldLastPeekedCount || 0),
+        blindfoldQuizPassed: !!(lm.blindfoldQuizPassed || rm.blindfoldQuizPassed),
         whiteStarAt: minPos(Number(lm.whiteStarAt || 0), Number(rm.whiteStarAt || 0)),
         orangeStarAt: minPos(Number(lm.orangeStarAt || 0), Number(rm.orangeStarAt || 0)),
         diamondStarAt: minPos(Number(lm.diamondStarAt || 0), Number(rm.diamondStarAt || 0)),

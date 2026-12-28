@@ -1850,6 +1850,10 @@ window.LBStorage = (function () {
       dictationBestPct: 0,
       backTransPassed: false,
       backTransHintRatio: null,
+      blindfoldBestPct: null,
+      blindfoldSessions: 0,
+      blindfoldLastPeekedCount: 0,
+      blindfoldQuizPassed: false,
       whiteStarAt: 0,
       orangeStarAt: 0,
       diamondStarAt: 0,
@@ -1889,6 +1893,42 @@ window.LBStorage = (function () {
     commitMutation({ immediate: false, sync: true });
     if (window.LBUtils) window.LBUtils.emit("mastery:updated", { storyId, mastery: next, newlyEarned });
     return { mastery: next, newlyEarned };
+  }
+
+  function recordBlindfoldResult(storyId, blindPct, peekedCount, opts = {}) {
+    if (!storyId) return getStoryMastery(storyId);
+    const prev = getStoryMastery(storyId);
+    const patch = {};
+    if (typeof blindPct === "number" && !Number.isNaN(blindPct)) {
+      const clamped = Math.max(0, Math.min(100, Math.round(blindPct)));
+      patch.blindfoldBestPct = (typeof prev.blindfoldBestPct === "number")
+        ? Math.max(prev.blindfoldBestPct, clamped)
+        : clamped;
+      patch.blindfoldSessions = Number(prev.blindfoldSessions || 0) + 1;
+      if (typeof peekedCount === "number") patch.blindfoldLastPeekedCount = Math.max(0, Math.round(peekedCount));
+    }
+    if (opts && opts.quizPassed) {
+      patch.blindfoldQuizPassed = true;
+    }
+    if (!Object.keys(patch).length) return prev;
+    return updateStoryMastery(storyId, patch).mastery;
+  }
+
+  function getBlindfoldGlobalStats() {
+    const map = state.storyMastery || {};
+    let sessions = 0, storiesTested = 0, sumBest = 0, bestPct = 0, blindQuizCount = 0;
+    Object.values(map).forEach((m) => {
+      if (!m) return;
+      if (typeof m.blindfoldBestPct === "number") {
+        storiesTested++;
+        sumBest += m.blindfoldBestPct;
+        if (m.blindfoldBestPct > bestPct) bestPct = m.blindfoldBestPct;
+      }
+      sessions += Number(m.blindfoldSessions || 0);
+      if (m.blindfoldQuizPassed) blindQuizCount++;
+    });
+    const avgBestPct = storiesTested ? Math.round(sumBest / storiesTested) : null;
+    return { sessions, storiesTested, avgBestPct, bestPct, blindQuizCount };
   }
 
   function getMasteryAchievementTotals() {
@@ -2121,6 +2161,8 @@ window.LBStorage = (function () {
     updateSettings,
     getStoryMastery,
     updateStoryMastery,
+    recordBlindfoldResult,
+    getBlindfoldGlobalStats,
     getMasteryAchievementTotals,
     getStoryTimeBreakdown,
     getGlobalTimeBreakdown,

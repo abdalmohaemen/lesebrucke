@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LeseBrücke V14.1 — Automated Static QA Gate
+LeseBrücke V14.4 — Automated Static QA Gate
 Runs automatically in GitHub Actions before building audio/catalog or deploying!
 Verifies:
   1. Zero duplicate DOM IDs in index.html & zero missing static DOM IDs referenced in JS
@@ -223,6 +223,13 @@ def main() -> int:
         txt = jf.read_text(encoding="utf-8")
         if "<script" in txt.lower() or "</script" in txt.lower():
             errors.append(f"Literal <script> tag violates Standalone Quine-safety in {jf.name}")
+
+    # 7. Permanent Guard: Ensure active listening word/sentence highlight classes match reader.css!
+    au_txt = read_text("assets/js/audio-reader.js")
+    rcss_txt = read_text("assets/css/reader.css")
+    for cls in ("reading-word", "reading-sent"):
+        if cls not in au_txt or f".{cls}" not in rcss_txt:
+            errors.append(f"Audio highlight class '.{cls}' mismatch between audio-reader.js and reader.css!")
 
     if errors:
         print(f"[QA FAILED] {len(errors)} issue(s) detected:")

@@ -377,7 +377,11 @@ window.LBLabs = (function () {
   }
 
   /* =========================================================
-     3. VOICE SHADOWING MIRROR (Record -> Stop -> Compare!)
+     3. STUDIO VOICE SHADOWING MIRROR + PRONUNCIATION VERIFIER (V14.3)
+     - Fixes Android Chrome muffled/distant recording bug by disabling VoIP echoCancellation/SCO mode,
+       recording at 128kbps, and applying pure Web Audio Peak Normalization + Soft Limiter -> 16-bit WAV!
+     - Live 5-bar mic volume meter while recording
+     - Real-time German SpeechRecognition (`de-DE`) checker -> instant "✅ تمام! قرأت الجملة صح" verdict + word diff!
      ========================================================= */
   let mediaRecorder = null;
   let mediaStream = null;
@@ -385,11 +389,39 @@ window.LBLabs = (function () {
   let userAudioUrl = null;
   let userAudioPlayer = null;
   let mirrorIsRecording = false;
+  let mirrorRecSeq = 0;
+  let mirrorMeterCtx = null;
+  let mirrorMeterRaf = null;
+  let mirrorSpeechRec = null;
+  let mirrorIsCheckingSpeech = false;
+
+  function stopMirrorMeter() {
+    if (mirrorMeterRaf) { cancelAnimationFrame(mirrorMeterRaf); mirrorMeterRaf = null; }
+    if (mirrorMeterCtx) {
+      try { mirrorMeterCtx.close(); } catch (e) {}
+      mirrorMeterCtx = null;
+    }
+  }
+
+  function stopMirrorSpeechRec() {
+    mirrorIsCheckingSpeech = false;
+    if (mirrorSpeechRec) {
+      try { mirrorSpeechRec.onresult = null; mirrorSpeechRec.onerror = null; mirrorSpeechRec.onend = null; mirrorSpeechRec.stop(); } catch (e) {}
+      mirrorSpeechRec = null;
+    }
+  }
 
   function cleanupMirrorRecording() {
+    mirrorRecSeq++;
     mirrorIsRecording = false;
-    if (mediaRecorder && mediaRecorder.state !== "inactive") {
-      try { mediaRecorder.stop(); } catch (e) {}
+    stopMirrorMeter();
+    stopMirrorSpeechRec();
+    if (mediaRecorder) {
+      try { mediaRecorder.ondataavailable = null; mediaRecorder.onstop = null; } catch (e) {}
+      if (mediaRecorder.state !== "inactive") {
+        try { mediaRecorder.stop(); } catch (e) {}
+      }
+      mediaRecorder = null;
     }
     if (mediaStream) {
       try { mediaStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
@@ -405,24 +437,336 @@ window.LBLabs = (function () {
     }
   }
 
+  function pickBestRecorderMime() {
+    if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") return "";
+    const prefs = [
+      "audio/webm;codecs=opus",
+      "audio/mp4;codecs=mp4a.40.2",
+      "audio/webm",
+      "audio/mp4",
+      "audio/ogg;codecs=opus"
+    ];
+    for (const m of prefs) {
+      try { if (MediaRecorder.isTypeSupported(m)) return m; } catch (e) {}
+    }
+    return "";
+  }
+
+  async function requestCleanStudioMicStream() {
+    // Disabling echoCancellation & noiseSuppression prevents Android Chrome from dropping into 8kHz telephone/SCO mode!
+    const plans = [
+      { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false, channelCount: 1, sampleRate: 48000 } },
+      { audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: true } },
+      { audio: { echoCancellation: false } },
+      { audio: true }
+    ];
+    let lastErr = null;
+    for (const c of plans) {
+      try {
+        return await navigator.mediaDevices.getUserMedia(c);
+      } catch (err) {
+        lastErr = err;
+        if (err && (err.name === "NotAllowedError" || err.name === "PermissionDeniedError")) throw err;
+      }
+    }
+    throw lastErr || new Error("Mic unavailable");
+  }
+
+  function encodeMonoFloat32ToWavBlob(samples, sampleRate) {
+    const len = samples.length;
+    const buffer = new ArrayBuffer(44 + len * 2);
+    const view = new DataView(buffer);
+    const writeStr = (off, s) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+
+    writeStr(0, "RIFF");
+    view.setUint32(4, 36 + len * 2, true);
+    writeStr(8, "WAVE");
+    writeStr(12, "fmt ");
+    view.setUint32(16, 16, true); // PCM chunk size
+    view.setUint16(20, 1, true);  // PCM format
+    view.setUint16(22, 1, true);  // Mono
+    view.setUint32(24, sampleRate, true);
+    view.setUint32(28, sampleRate * 2, true);
+    view.setUint16(32, 2, true);
+    view.setUint16(34, 16, true);
+    writeStr(36, "data");
+    view.setUint32(40, len * 2, true);
+
+    let offset = 44;
+    for (let i = 0; i < len; i++) {
+      const s = Math.max(-1, Math.min(1, samples[i]));
+      view.setInt16(offset, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+      offset += 2;
+    }
+    return new Blob([buffer], { type: "audio/wav" });
+  }
+
+  // Decode raw mic Blob -> High-Pass rumble trim + Smart Peak Normalization + Gentle Soft-Clip -> Crisp 16-bit WAV!
+  async function masterVoiceBlobToWav(rawBlob) {
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx || !rawBlob || !rawBlob.arrayBuffer) return rawBlob;
+    let ctx = null;
+    try {
+      ctx = new AudioCtx();
+      const ab = await rawBlob.arrayBuffer();
+      const decoded = await ctx.decodeAudioData(ab.slice(0));
+      const sr = decoded.sampleRate || 44100;
+      const chCount = decoded.numberOfChannels || 1;
+      const n = decoded.length;
+      if (!n) return rawBlob;
+
+      // Mix down to crisp mono
+      const mono = new Float32Array(n);
+      for (let c = 0; c < chCount; c++) {
+        const data = decoded.getChannelData(c);
+        for (let i = 0; i < n; i++) mono[i] += data[i] / chCount;
+      }
+
+      // Remove DC offset + light high-pass filter (~75Hz) so breath rumble disappears while voice warmth stays!
+      let mean = 0;
+      for (let i = 0; i < n; i++) mean += mono[i];
+      mean /= n;
+      const alpha = 0.985;
+      let prevIn = 0, prevOut = 0;
+      let peak = 0;
+      for (let i = 0; i < n; i++) {
+        const x = mono[i] - mean;
+        const y = alpha * (prevOut + x - prevIn);
+        prevIn = x;
+        prevOut = y;
+        mono[i] = y;
+        const a = Math.abs(y);
+        if (a > peak) peak = a;
+      }
+
+      // Smart Peak Normalization + gentle soft-clip saturation (boosts quiet phone mics up to clear studio level!)
+      if (peak > 0.004) {
+        const targetPeak = 0.88;
+        const gain = Math.min(7.5, Math.max(1.15, targetPeak / peak));
+        for (let i = 0; i < n; i++) {
+          const boosted = mono[i] * gain;
+          // Smooth tanh soft-limiter prevents harsh clipping while lifting vocal presence!
+          mono[i] = Math.abs(boosted) > 0.72 ? Math.tanh(boosted * 1.15) * 0.94 : boosted;
+        }
+      }
+
+      return encodeMonoFloat32ToWavBlob(mono, sr);
+    } catch (e) {
+      return rawBlob;
+    } finally {
+      if (ctx) { try { ctx.close(); } catch (e) {} }
+    }
+  }
+
+  function normGermanSpeechWord(w) {
+    return window.LBUtils.cleanWord(w)
+      .toLowerCase()
+      .replace(/ä/g, "ae").replace(/ö/g, "oe").replace(/ü/g, "ue").replace(/ß/g, "ss");
+  }
+
+  function speechWordSim(a, b) {
+    if (!a && !b) return 1;
+    if (!a || !b) return 0;
+    if (a === b) return 1;
+    const m = a.length, n = b.length;
+    const prev = new Array(n + 1);
+    const curr = new Array(n + 1);
+    for (let j = 0; j <= n; j++) prev[j] = j;
+    for (let i = 1; i <= m; i++) {
+      curr[0] = i;
+      for (let j = 1; j <= n; j++) {
+        curr[j] = Math.min(prev[j] + 1, curr[j - 1] + 1, prev[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+      }
+      for (let j = 0; j <= n; j++) prev[j] = curr[j];
+    }
+    return Math.max(0, 1 - prev[n] / Math.max(m, n));
+  }
+
   function wireVoiceMirrorBar(containerEl, germanText) {
     if (!containerEl) return;
     cleanupMirrorRecording();
 
+    const SpeechRecCtor = window.SpeechRecognition || window.webkitSpeechRecognition || null;
+    const hasHd = !!(window.LBAudioReader && window.LBAudioReader.hasHdClipForText && window.LBAudioReader.hasHdClipForText(germanText));
+    const listenLabel = hasHd ? "🔊 استمع HD" : "🔊 استمع";
+
     containerEl.innerHTML = `
-      <div style="display:flex; align-items:center; gap:7px; flex-wrap:wrap;">
-        <button type="button" class="mirror-rec-btn" data-mirror-rec>🎙️ سجّل نطقك</button>
-        <button type="button" class="btn btn-info btn-sm" data-mirror-compare style="display:none; padding:6px 10px; font-size:12px;">🔁 قارن (المحرّك ← صوتك)</button>
-        <button type="button" class="btn btn-secondary btn-sm" data-mirror-play style="display:none; padding:6px 9px; font-size:12px;">▶ صوتك</button>
+      <div class="mirror-studio-wrap">
+        <div class="mirror-btn-row">
+          <button type="button" class="mirror-listen-btn" data-mirror-listen title="استماع للجملة بالصوت البشري">${listenLabel}</button>
+          <button type="button" class="mirror-listen-btn is-slow" data-mirror-slow title="استماع بطيء (0.74x) لضبط المخارج">🐢 بطيء</button>
+          ${SpeechRecCtor ? `<button type="button" class="mirror-check-btn" data-mirror-check>🎯 افحص نطقي</button>` : ""}
+          <button type="button" class="mirror-rec-btn" data-mirror-rec>🎙️ سجّل صوتك</button>
+          <button type="button" class="btn btn-info btn-sm" data-mirror-compare style="display:none; padding:6px 10px; font-size:11.8px;">🔁 قارن (${hasHd ? "HD" : "المحرّك"} ← صوتك)</button>
+          <button type="button" class="btn btn-secondary btn-sm" data-mirror-play style="display:none; padding:6px 9px; font-size:11.8px;">▶ صوتك</button>
+        </div>
+
+        <div class="mirror-meter-row" data-mirror-meter style="display:none;">
+          <span class="mirror-live-dot"></span>
+          <div class="mirror-meter-bars"><span></span><span></span><span></span><span></span><span></span></div>
+          <span style="font-size:11px; color:var(--text-secondary);">الميكروفون يلتقط صوتك...</span>
+        </div>
+
+        <span data-mirror-status style="font-size:11.6px; color:var(--text-secondary); display:block;">مرآة الترديد (Shadowing) — افحص قراءتك أو سجّل صوتك بنقاء استوديو</span>
+        <div class="mirror-verdict-box" data-mirror-verdict style="display:none;"></div>
       </div>
-      <span data-mirror-status style="font-size:11.5px; color:var(--text-muted);">مرآة الترديد (Shadowing)</span>
     `;
 
+    const listenBtn = containerEl.querySelector("[data-mirror-listen]");
+    const slowBtn = containerEl.querySelector("[data-mirror-slow]");
+    const checkBtn = containerEl.querySelector("[data-mirror-check]");
     const recBtn = containerEl.querySelector("[data-mirror-rec]");
+
+    const playModelSentence = (slowMode) => {
+      if (mirrorIsRecording && mediaRecorder && mediaRecorder.state === "recording") {
+        cleanupMirrorRecording();
+      }
+      stopMirrorSpeechRec();
+      if (checkBtn) { checkBtn.classList.remove("recording"); checkBtn.textContent = "🎯 افحص نطقي"; }
+      statusEl.textContent = slowMode
+        ? (hasHd ? "🐢 يستمع للجملة ببطء بصوت HD..." : "🐢 يستمع للجملة ببطء...")
+        : (hasHd ? "🔊 يستمع للجملة بصوت HD..." : "🔊 يستمع للجملة...");
+      if (window.LBAudioReader && window.LBAudioReader.speakInlineGerman) {
+        window.LBAudioReader.speakInlineGerman(germanText, {
+          rate: slowMode ? 0.74 : 0.96,
+          onEnd: () => { statusEl.textContent = "✓ جاهز — اضغط «🎯 افحص نطقي» أو «🎙️ سجّل صوتك»"; }
+        });
+      }
+    };
+    if (listenBtn) listenBtn.addEventListener("click", () => playModelSentence(false));
+    if (slowBtn) slowBtn.addEventListener("click", () => playModelSentence(true));
     const cmpBtn = containerEl.querySelector("[data-mirror-compare]");
     const playBtn = containerEl.querySelector("[data-mirror-play]");
+    const meterWrap = containerEl.querySelector("[data-mirror-meter]");
+    const meterBars = meterWrap ? Array.from(meterWrap.querySelectorAll(".mirror-meter-bars span")) : [];
     const statusEl = containerEl.querySelector("[data-mirror-status]");
+    const verdictBox = containerEl.querySelector("[data-mirror-verdict]");
 
+    // MODE A: Instant German Pronunciation Verifier ("✅ تمام! قرأت الجملة صح")
+    if (checkBtn && SpeechRecCtor) {
+      checkBtn.addEventListener("click", () => {
+        if (mirrorIsCheckingSpeech) {
+          stopMirrorSpeechRec();
+          checkBtn.classList.remove("recording");
+          checkBtn.textContent = "🎯 افحص نطقي";
+          return;
+        }
+        if (mirrorIsRecording && mediaRecorder && mediaRecorder.state === "recording") {
+          mediaRecorder.stop();
+        }
+        if (window.LBAudioReader) {
+          window.LBAudioReader.stopInlineGerman();
+          window.LBAudioReader.stopPlayback(false);
+        }
+
+        const rec = new SpeechRecCtor();
+        rec.lang = "de-DE";
+        rec.continuous = false;
+        rec.interimResults = true;
+        rec.maxAlternatives = 3;
+        mirrorSpeechRec = rec;
+        mirrorIsCheckingSpeech = true;
+
+        let bestFinalText = "";
+        let latestInterim = "";
+
+        checkBtn.classList.add("recording");
+        checkBtn.textContent = "⏹ أوقف الفحص";
+        statusEl.textContent = "🎧 اقرأ الجملة بالألمانية الآن بصوت واضح...";
+        verdictBox.style.display = "block";
+        verdictBox.innerHTML = `<div style="font-size:12px; color:var(--text-muted);">🎙️ يستمع لقراءتك بالألمانية...</div>`;
+
+        rec.onresult = (ev) => {
+          let fin = "";
+          let inter = "";
+          for (let i = 0; i < ev.results.length; i++) {
+            const alt = ev.results[i][0];
+            if (!alt) continue;
+            if (ev.results[i].isFinal) fin += " " + alt.transcript;
+            else inter += " " + alt.transcript;
+          }
+          if (fin.trim()) bestFinalText = fin.trim();
+          latestInterim = (bestFinalText + " " + inter).trim();
+          if (latestInterim) {
+            verdictBox.innerHTML = `<div class="ltr-isolate" style="font-family:var(--font-de); font-size:13.2px; color:var(--info); text-align:left;">«${esc(latestInterim)}»</div>`;
+          }
+        };
+
+        rec.onerror = (ev) => {
+          mirrorIsCheckingSpeech = false;
+          checkBtn.classList.remove("recording");
+          checkBtn.textContent = "🎯 افحص نطقي";
+          const code = ev && ev.error ? ev.error : "";
+          if (code === "no-speech") {
+            statusEl.textContent = "لم يُلتقط صوت — اقترب قليلاً واقرأ الجملة بوضوح.";
+          } else if (code === "not-allowed") {
+            statusEl.textContent = "يرجى السماح بإذن الميكروفون لفحص النطق.";
+          } else if (code !== "aborted") {
+            statusEl.textContent = "تعذّر التعرّف على الصوت — تأكّد من الإنترنت أو جرّب التسجيل المباشر.";
+          }
+        };
+
+        rec.onend = () => {
+          const spoken = (bestFinalText || latestInterim || "").trim();
+          mirrorIsCheckingSpeech = false;
+          mirrorSpeechRec = null;
+          checkBtn.classList.remove("recording");
+          checkBtn.textContent = "🎯 فحص جديد";
+
+          if (!spoken) {
+            statusEl.textContent = "لم أسمع شيئاً واضحاً — اضغط «فحص جديد» واقرأ الجملة.";
+            return;
+          }
+
+          const diff = window.LBUtils.lcsWordDiff(spoken, germanText, {
+            normFn: normGermanSpeechWord,
+            fuzzySimFn: speechWordSim,
+            fuzzyThreshold: 0.72,
+            checkCase: false,
+            penalizeExtra: false
+          });
+
+          window.LBStorage.recordSkillActivity("shadowings", 1);
+          if (window.LBInsights && window.LBInsights.markPracticeActivity) window.LBInsights.markPracticeActivity();
+
+          let tone = "err", headline = "";
+          if (diff.pct >= 85) {
+            tone = "ok";
+            headline = `✅ تمام! قرأت الجملة صح بدقة ${diff.pct}% 🎉`;
+            if (window.LBSfx) window.LBSfx.playCorrect();
+          } else if (diff.pct >= 65) {
+            tone = "mid";
+            headline = `🟡 قريب جداً (${diff.pct}%) — انتبه للكلمات الصفراء وجرّب مرة أخرى`;
+            if (window.LBSfx) window.LBSfx.vibrate(14);
+          } else {
+            tone = "err";
+            headline = `🔴 حاول مرة أخرى بهدوء ووضوح (${diff.pct}%)`;
+            if (window.LBSfx) window.LBSfx.playWrong();
+          }
+
+          statusEl.textContent = headline;
+          verdictBox.style.display = "block";
+          verdictBox.innerHTML = `
+            <div class="mirror-verdict-card is-${tone}">
+              <div style="font-size:12.6px; font-weight:800; margin-bottom:5px;">${headline}</div>
+              <div style="font-size:11.4px; color:var(--text-secondary); margin-bottom:4px;">ما التقطه الميكروفون: <span class="ltr-isolate" style="font-family:var(--font-de); color:var(--text-primary);">${esc(spoken)}</span></div>
+              <div class="dictation-diff-box" style="margin:0; font-size:13.8px;">${diff.html}</div>
+            </div>
+          `;
+        };
+
+        try {
+          rec.start();
+        } catch (err) {
+          stopMirrorSpeechRec();
+          checkBtn.classList.remove("recording");
+          checkBtn.textContent = "🎯 افحص نطقي";
+          statusEl.textContent = "تعذّر بدء التعرّف الصوتي في هذا المتصفح.";
+        }
+      });
+    }
+
+    // MODE B: High-Fidelity Studio Voice Recorder (Zero VoIP Muffling + Web Audio Peak Normalization!)
     recBtn.addEventListener("click", async () => {
       if (mirrorIsRecording) {
         if (mediaRecorder && mediaRecorder.state === "recording") {
@@ -432,21 +776,76 @@ window.LBLabs = (function () {
       }
 
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia || typeof MediaRecorder === "undefined") {
-        statusEl.textContent = "الميكروفون غير متاح في وضع الملفات — جرّب فتحه عبر خادم محلي أو متصفح Chrome.";
+        statusEl.textContent = "الميكروفون غير متاح في هذا المتصفح — جرّب Chrome على رابط الموقع.";
         window.LBApp.showToast("الميكروفون غير متاح في هذا المتصفح.");
         return;
       }
 
       try {
-        if (window.LBAudioReader) window.LBAudioReader.stopInlineGerman();
-        mediaStream = await navigator.mediaDevices.getUserMedia({ audio: true });
+        stopMirrorSpeechRec();
+        if (checkBtn) { checkBtn.classList.remove("recording"); checkBtn.textContent = "🎯 افحص نطقي"; }
+        if (window.LBAudioReader) {
+          window.LBAudioReader.stopInlineGerman();
+          window.LBAudioReader.stopPlayback(false);
+        }
+
+        const myRecSeq = ++mirrorRecSeq;
+        mediaStream = await requestCleanStudioMicStream();
+        if (myRecSeq !== mirrorRecSeq) {
+          try { mediaStream.getTracks().forEach((t) => t.stop()); } catch (e) {}
+          mediaStream = null;
+          return;
+        }
         recChunks = [];
-        mediaRecorder = new MediaRecorder(mediaStream);
+        const mime = pickBestRecorderMime();
+        const recOpts = mime ? { mimeType: mime, audioBitsPerSecond: 128000 } : { audioBitsPerSecond: 128000 };
+        try {
+          mediaRecorder = new MediaRecorder(mediaStream, recOpts);
+        } catch (e) {
+          mediaRecorder = new MediaRecorder(mediaStream);
+        }
+
+        // Start live 5-bar mic volume meter!
+        try {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx && meterWrap && meterBars.length) {
+            mirrorMeterCtx = new AudioCtx();
+            const src = mirrorMeterCtx.createMediaStreamSource(mediaStream);
+            const analyser = mirrorMeterCtx.createAnalyser();
+            analyser.fftSize = 256;
+            src.connect(analyser);
+            const buf = new Uint8Array(analyser.frequencyBinCount);
+            meterWrap.style.display = "flex";
+            const drawMeter = () => {
+              if (!mirrorIsRecording) return;
+              analyser.getByteTimeDomainData(buf);
+              let sumSq = 0;
+              for (let i = 0; i < buf.length; i++) {
+                const v = (buf[i] - 128) / 128;
+                sumSq += v * v;
+              }
+              const rms = Math.sqrt(sumSq / buf.length);
+              const level = Math.min(1, rms * 5.2);
+              meterBars.forEach((b, idx) => {
+                const h = Math.max(5, Math.round(5 + level * (14 + idx * 3)));
+                b.style.height = `${h}px`;
+                b.style.opacity = level > 0.08 ? "1" : "0.35";
+              });
+              mirrorMeterRaf = requestAnimationFrame(drawMeter);
+            };
+            mirrorMeterRaf = requestAnimationFrame(drawMeter);
+          }
+        } catch (e) {}
+
         mediaRecorder.ondataavailable = (ev) => {
           if (ev.data && ev.data.size > 0) recChunks.push(ev.data);
         };
-        mediaRecorder.onstop = () => {
+
+        mediaRecorder.onstop = async () => {
+          if (myRecSeq !== mirrorRecSeq) return;
           mirrorIsRecording = false;
+          stopMirrorMeter();
+          if (meterWrap) meterWrap.style.display = "none";
           recBtn.classList.remove("recording");
           recBtn.textContent = "🎙️ إعادة التسجيل";
           if (mediaStream) {
@@ -454,46 +853,58 @@ window.LBLabs = (function () {
             mediaStream = null;
           }
           if (recChunks.length) {
+            statusEl.textContent = "⏳ جارٍ تنقية ورفع وضوح صوتك...";
+            const rawBlob = new Blob(recChunks, { type: (mediaRecorder && mediaRecorder.mimeType) || "audio/webm" });
+            const studioBlob = await masterVoiceBlobToWav(rawBlob);
+            if (myRecSeq !== mirrorRecSeq) return; // Aborted while mastering!
             if (userAudioUrl) URL.revokeObjectURL(userAudioUrl);
-            const blob = new Blob(recChunks, { type: mediaRecorder.mimeType || "audio/webm" });
-            userAudioUrl = URL.createObjectURL(blob);
+            userAudioUrl = URL.createObjectURL(studioBlob);
             cmpBtn.style.display = "inline-flex";
             playBtn.style.display = "inline-flex";
-            statusEl.textContent = "✓ جاهز للمقارنة (يُحذف تلقائياً عند الإغلاق)";
+            statusEl.textContent = "✓ صوتك جاهز بنقاء عالٍ — اضغط «▶ صوتك» أو «🔁 قارن»";
             window.LBStorage.recordSkillActivity("shadowings", 1);
             if (window.LBSfx) window.LBSfx.vibrate(14);
           }
         };
 
         mirrorIsRecording = true;
-        mediaRecorder.start();
+        try { mediaRecorder.start(250); } catch (e) { mediaRecorder.start(); }
         recBtn.classList.add("recording");
         recBtn.textContent = "⏹ إيقاف التسجيل";
-        statusEl.textContent = "🔴 انطق الجملة الآن بالألمانية...";
+        statusEl.textContent = "🔴 انطق الجملة الآن بالألمانية بصوت طبيعي...";
       } catch (err) {
-        statusEl.textContent = "تم رفض إذن الميكروفون أو غير مدعوم على file://";
+        stopMirrorMeter();
+        if (meterWrap) meterWrap.style.display = "none";
+        statusEl.textContent = "تم رفض إذن الميكروفون — اسمح بالإذن من إعدادات المتصفح.";
         window.LBApp.showToast("يرجى السماح بإذن الميكروفون لاستخدام مرآة النطق.");
       }
     });
 
     playBtn.addEventListener("click", () => {
       if (!userAudioUrl) return;
-      if (userAudioPlayer) userAudioPlayer.pause();
+      if (window.LBAudioReader) {
+        window.LBAudioReader.stopInlineGerman();
+        window.LBAudioReader.stopPlayback(false);
+      }
+      if (userAudioPlayer) { try { userAudioPlayer.pause(); } catch (e) {} }
       userAudioPlayer = new Audio(userAudioUrl);
-      statusEl.textContent = "▶ تشغيل تسجيل صوتك...";
+      userAudioPlayer.volume = 1.0;
+      statusEl.textContent = "▶ جارٍ تشغيل صوتك المُنقّى...";
       userAudioPlayer.onended = () => { statusEl.textContent = "✓ انتهى تشغيل صوتك"; };
       userAudioPlayer.play().catch(() => {});
     });
 
     cmpBtn.addEventListener("click", () => {
       if (!userAudioUrl) return;
-      statusEl.textContent = "1/2 🔊 استمع لصوت المحرّك الألماني...";
+      if (window.LBAudioReader) window.LBAudioReader.stopPlayback(false);
+      statusEl.textContent = hasHd ? "1/2 🔊 استمع للصوت البشري HD..." : "1/2 🔊 استمع لصوت المحرّك الألماني...";
       const playUserAfter = () => {
         setTimeout(() => {
           if (!userAudioUrl) return;
-          statusEl.textContent = "2/2 🎙️ الآن استمع لصوتك وقارن النبرة...";
-          if (userAudioPlayer) userAudioPlayer.pause();
+          statusEl.textContent = "2/2 🎙️ الآن استمع لصوتك المُنقّى وقارن النبرة...";
+          if (userAudioPlayer) { try { userAudioPlayer.pause(); } catch (e) {} }
           userAudioPlayer = new Audio(userAudioUrl);
+          userAudioPlayer.volume = 1.0;
           userAudioPlayer.onended = () => { statusEl.textContent = "✓ اكتملت المقارنة! كرّر لتحسين المخارج"; };
           userAudioPlayer.play().catch(() => {});
         }, 350);
@@ -534,6 +945,11 @@ window.LBLabs = (function () {
   }
 
   function speakDictation(text, slow = false) {
+    if (!text) return;
+    if (window.LBAudioReader && window.LBAudioReader.speakInlineGerman) {
+      window.LBAudioReader.speakInlineGerman(text, { rate: slow ? 0.72 : 0.95 });
+      return;
+    }
     if (!("speechSynthesis" in window)) return;
     try {
       window.speechSynthesis.cancel();
@@ -595,7 +1011,7 @@ window.LBLabs = (function () {
       </div>
 
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:12px;">
-        <button type="button" class="btn btn-primary btn-sm" id="dictPlayNormalBtn" style="flex:1;">🔊 استماع للجملة</button>
+        <button type="button" class="btn btn-primary btn-sm" id="dictPlayNormalBtn" style="flex:1;">${(window.LBAudioReader && window.LBAudioReader.hasHdClipForText && window.LBAudioReader.hasHdClipForText(item.de)) ? "🎧 استماع بصوت HD" : "🔊 استماع للجملة"}</button>
         <button type="button" class="btn btn-secondary btn-sm" id="dictPlaySlowBtn">🐢 استماع بطيء (0.7x)</button>
       </div>
 
