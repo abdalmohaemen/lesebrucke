@@ -692,8 +692,9 @@ window.LBReader = (function () {
     });
 
     const rawPara = (story.paragraphs || [])[pIdx] || "";
-    const segments = parseRawParagraphSegments(rawPara);
-    const cleanPara = segments.map((s) => s.text).join("");
+    const parsedPara = parseRawParagraphSegments(rawPara);
+    const segments = (parsedPara && Array.isArray(parsedPara.segments)) ? parsedPara.segments : [];
+    const cleanPara = (parsedPara && typeof parsedPara.cleanText === "string") ? parsedPara.cleanText : segments.map((s) => s.text).join("");
 
     // Cumulative offset search handles even identical repeated sentences inside the same paragraph!
     let searchCursor = 0;
@@ -714,7 +715,7 @@ window.LBReader = (function () {
       segments.forEach((seg) => {
         if (seg.type !== "primary") return;
         if (seg.start >= sentOffsetInPara && seg.end <= sentEndInPara) {
-          const vObj = vocabById.get(seg.id);
+          const vObj = vocabById.get(seg.wordId || seg.id);
           if (vObj) {
             primarySpans.push({
               start: seg.start - sentOffsetInPara,
@@ -891,6 +892,39 @@ window.LBReader = (function () {
   }
 
   function openSentenceInspector(pIdx, sIdx, anchorEl, slideDir = null) {
+    try {
+      openSentenceInspectorCore(pIdx, sIdx, anchorEl, slideDir);
+    } catch (fatalErr) {
+      console.error("[LeseBrücke SentenceInspector fatal]", fatalErr);
+      try {
+        const cleanPara = currentStory ? (extractCleanGermanParagraphs(currentStory)[pIdx] || "") : "";
+        const sents = currentStory ? getSentencesForParagraph(currentStory, pIdx, cleanPara) : [];
+        const fallbackObj = sents[sIdx] || { de: cleanPara, ar: "" };
+        const popup = document.getElementById("vocabPopup");
+        const backdrop = document.getElementById("vocabPopupBackdrop");
+        if (popup && backdrop) {
+          popup.classList.add("syntax-theme", "open");
+          backdrop.classList.add("open");
+          popup.innerHTML = `
+            <div class="popup-header" style="margin-bottom:10px;">
+              <strong style="color:var(--syntax-accent);">💬 ترجمة الجملة</strong>
+              <button class="icon-btn" id="sentFallbackCloseBtn" style="width:32px;height:32px;">✕</button>
+            </div>
+            <div class="sent-inspect-de">${escapeHtml(fallbackObj.de || "")}</div>
+            <div class="sent-inspect-ar">${escapeHtml(fallbackObj.ar || "اضغط إغلاق أو جرّب تحديث التطبيق.")}</div>
+          `;
+          const cb = popup.querySelector("#sentFallbackCloseBtn");
+          if (cb) cb.addEventListener("click", () => closeVocabPopup(false));
+          positionPopup(anchorEl, popup);
+        }
+      } catch (e2) {}
+      if (window.LBApp && window.LBApp.showToast) {
+        window.LBApp.showToast("⚠️ حدث خطأ عرضي في نافذة الجملة: " + (fatalErr && fatalErr.message ? fatalErr.message : ""));
+      }
+    }
+  }
+
+  function openSentenceInspectorCore(pIdx, sIdx, anchorEl, slideDir = null) {
     if (!currentStory) return;
     if (window.LBAudioReader && window.LBAudioReader.stopInlineGerman) window.LBAudioReader.stopInlineGerman();
     if (window.LBLabs && window.LBLabs.cleanupMirrorRecording) window.LBLabs.cleanupMirrorRecording();
@@ -927,7 +961,13 @@ window.LBReader = (function () {
     popup.classList.add("syntax-theme");
     ensureSentenceSwipeListeners(popup);
 
-    const richSent = buildRichSentenceInspectorHtml(currentStory, pIdx, sIdx, sents, sentObj);
+    let richSent;
+    try {
+      richSent = buildRichSentenceInspectorHtml(currentStory, pIdx, sIdx, sents, sentObj);
+    } catch (err) {
+      console.error("[LeseBrücke SentenceInspector] fallback:", err);
+      richSent = { html: escapeHtml(sentObj.de || ""), items: [], sortedItems: [] };
+    }
     const hasSyntax = !!sentObj.isComplex && !!sentObj.explanationAr;
     const chunksHtml = (sentObj.chunks || []).map((ch) => `
       <div class="syntax-chunk">
@@ -1953,7 +1993,11 @@ window.LBReader = (function () {
     if (window.LBLabs && window.LBLabs.cleanupMirrorRecording) window.LBLabs.cleanupMirrorRecording();
     const popup = document.getElementById("vocabPopup");
     const wasOpen = popup && popup.classList.contains("open");
-    if (popup) popup.classList.remove("open", "syntax-theme");
+    if (popup) {
+      popup.classList.remove("open", "syntax-theme");
+      popup.style.transform = "";
+      popup.style.transition = "";
+    }
     const bd = document.getElementById("vocabPopupBackdrop");
     if (bd) bd.classList.remove("open");
     if (activeWordEl) { activeWordEl.classList.remove("active-focus"); activeWordEl = null; }
@@ -2073,7 +2117,7 @@ window.LBReader = (function () {
           const fresh = window.LBStorage.getStoryById(currentStory.id);
           if (fresh) {
             currentStory = fresh;
-            refreshStoryProgressUI();
+            updateReaderWordProgress(); updateDoneButton(); refreshTokenVisualStates();
             if (window.LBQuiz && window.LBQuiz.renderExercises) window.LBQuiz.renderExercises(fresh);
           }
         }
@@ -2117,6 +2161,7 @@ window.LBReader = (function () {
   }
 
   return {
+    ENGINE_BUILD: "14.5.3",
     init,
     renderStory,
     syncReaderModeClasses,

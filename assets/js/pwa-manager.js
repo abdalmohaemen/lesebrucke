@@ -51,20 +51,37 @@ window.LBPwa = (function () {
     if (window.LBSfx) window.LBSfx.vibrate(18);
   }
 
-  async function applyPendingUpdate() {
-    const targetWorker = waitingWorker || (swReg && swReg.waiting);
-    if (targetWorker) {
-      targetWorker.postMessage({ type: "SKIP_WAITING" });
+  async function forceCleanReload(showMsg = true) {
+    if (isStandaloneSingleFile()) {
+      window.location.reload();
       return;
     }
-    // Safe fallback if no waiting SW exists: purge active PWA caches first so reload truly fetches fresh assets!
+    if (showMsg && window.LBApp && window.LBApp.showToast) {
+      window.LBApp.showToast("🧹 جارٍ مسح كاش التطبيق القديم وسحب أحدث نسخة (تقدّمك وقصصك محفوظة 100%)...");
+    }
+    try {
+      if ("serviceWorker" in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        await Promise.all(regs.map((r) => r.unregister().catch(() => {})));
+      }
+    } catch (e) {}
     try {
       if ("caches" in window) {
         const keys = await caches.keys();
         await Promise.all(keys.filter((k) => k.startsWith("lesebruecke-pwa-")).map((k) => caches.delete(k)));
       }
     } catch (e) {}
-    window.location.reload();
+    const cleanBase = window.location.origin + window.location.pathname;
+    window.location.replace(`${cleanBase}?_lb_refresh=${Date.now()}`);
+  }
+
+  async function applyPendingUpdate() {
+    const targetWorker = waitingWorker || (swReg && swReg.waiting);
+    if (targetWorker) {
+      targetWorker.postMessage({ type: "SKIP_WAITING" });
+      return;
+    }
+    await forceCleanReload(true);
   }
 
   function updatePwaStatusUI() {
@@ -121,12 +138,18 @@ window.LBPwa = (function () {
 
     try {
       let remoteVer = null;
+      let hashChanged = false;
       try {
         const res = await fetch(`./version.json?t=${Date.now()}`, { cache: "no-store" });
         if (res && res.ok) {
           const data = await res.json();
           if (data && data.version && data.version !== APP_VERSION) {
             remoteVer = data.version;
+          }
+          const prevHash = localStorage.getItem("lb_active_assets_hash_v1") || "";
+          if (data && data.assetsHash) {
+            if (prevHash && prevHash !== data.assetsHash) hashChanged = true;
+            localStorage.setItem("lb_active_assets_hash_v1", data.assetsHash);
           }
         }
       } catch (e) {}
@@ -155,8 +178,8 @@ window.LBPwa = (function () {
         }
       }
 
-      if (remoteVer) {
-        showUpdateBanner(null, remoteVer);
+      if (remoteVer || hashChanged) {
+        showUpdateBanner(null, remoteVer || APP_VERSION);
       } else if (!silent) {
         window.LBApp.showToast(`✅ منصتك على أحدث إصدار بالفعل (V${APP_VERSION})`);
       }
@@ -170,7 +193,7 @@ window.LBPwa = (function () {
     if (!("serviceWorker" in navigator)) return;
 
     try {
-      const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./" });
+      const reg = await navigator.serviceWorker.register("./sw.js", { scope: "./", updateViaCache: "none" });
       swReg = reg;
 
       if (reg.waiting && navigator.serviceWorker.controller) {
@@ -236,6 +259,16 @@ window.LBPwa = (function () {
     const checkBtn = document.getElementById("settingsCheckUpdateBtn");
     if (checkBtn) checkBtn.addEventListener("click", () => checkForUpdatesNow(false));
 
+    const forceBtn = document.getElementById("settingsForceRefreshBtn");
+    if (forceBtn) forceBtn.addEventListener("click", () => forceCleanReload(true));
+
+    // Clean temporary refresh query param from URL bar cleanly after reload
+    try {
+      if (window.location.search.includes("_lb_refresh=")) {
+        window.history.replaceState(null, "", window.location.pathname + window.location.hash);
+      }
+    } catch (e) {}
+
     const setInstallBtn = document.getElementById("settingsInstallPwaBtn");
     if (setInstallBtn) setInstallBtn.addEventListener("click", triggerInstallPrompt);
 
@@ -252,6 +285,7 @@ window.LBPwa = (function () {
     syncThemeColorMeta,
     triggerInstallPrompt,
     checkForUpdatesNow,
+    forceCleanReload,
     updatePwaStatusUI,
     canInstall: () => !!deferredInstallPrompt && !isInstalledPwa()
   };
