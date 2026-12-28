@@ -1,8 +1,8 @@
 {
-  "version": "14.4.0",
-  "shortVersion": "V14.4",
+  "version": "14.4.1",
+  "shortVersion": "V14.4.1",
   "buildDate": "2026-12-28",
   "channel": "github-pages-pwa",
-  "assetsHash": "53ccbfcd856eb21b",
+  "assetsHash": "f57c0d372c4b13c9",
   "notesAr": "تعميم الصوت البشري HD (Florian/Seraphina) داخل الإملاء ومقارنة الـ Shadowing وفاحص الجمل والاسترجاع العكسي، حفظ ومزامنة درجة الاستماع الأعمى وتضمينها في بطاقات القصص والإحصاءات وبصمة AI PRO، إضافة أزرار الاستماع HD والبطيء داخل شريط الـ Shadowing، وإغلاق آخر 3 ملاحظات P1/P2."
 }
