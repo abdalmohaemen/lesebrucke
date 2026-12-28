@@ -480,6 +480,7 @@ window.LBStorage = (function () {
         state = mergedFromDb;
         invalidateWordIndex();
         isHydrated = true;
+        pruneShortStudySessions(true);
 
         // Flush any pre-hydrate mutations cleanly
         if (metaDirtyBeforeHydrate) writeMetaToIdb(extractMetaPayload(state)).catch(() => {});
@@ -1112,15 +1113,51 @@ window.LBStorage = (function () {
     };
   }
 
+  const MIN_SESSION_SECONDS = 240; // V14.5: Ignore micro-sessions under 4 minutes (daily/total seconds remain 100% tracked!)
+
   function saveStudySession(sessionObj) {
-    if (!state.studyStats) state.studyStats = { dailySeconds: {}, totalSeconds: 0, sessions: [] };
+    if (!sessionObj || Number(sessionObj.durationSec || 0) < MIN_SESSION_SECONDS) {
+      return null;
+    }
+    if (!state.studyStats) state.studyStats = { dailySeconds: {}, deviceDailySeconds: {}, storyTime: {}, deviceStoryTime: {}, totalSeconds: 0, sessions: [] };
     if (!Array.isArray(state.studyStats.sessions)) state.studyStats.sessions = [];
-    state.studyStats.sessions.unshift(sessionObj);
+
+    const existingIdx = sessionObj.id ? state.studyStats.sessions.findIndex((s) => s && s.id === sessionObj.id) : -1;
+    if (existingIdx >= 0) {
+      state.studyStats.sessions[existingIdx] = sessionObj;
+      // Move updated session to top
+      const [rec] = state.studyStats.sessions.splice(existingIdx, 1);
+      state.studyStats.sessions.unshift(rec);
+    } else {
+      state.studyStats.sessions.unshift(sessionObj);
+    }
+
     if (state.studyStats.sessions.length > 200) {
       state.studyStats.sessions = state.studyStats.sessions.slice(0, 200);
     }
     commitMutation({ immediate: true, sync: true });
     return sessionObj;
+  }
+
+  function pruneShortStudySessions(silent = true) {
+    if (!state.studyStats || !Array.isArray(state.studyStats.sessions)) return 0;
+    const before = state.studyStats.sessions.length;
+    const kept = [];
+    let removed = 0;
+    state.studyStats.sessions.forEach((s) => {
+      if (!s) return;
+      if (Number(s.durationSec || 0) < MIN_SESSION_SECONDS) {
+        if (s.id) recordDeletionTombstone("sessions", s.id);
+        removed++;
+      } else {
+        kept.push(s);
+      }
+    });
+    if (removed > 0) {
+      state.studyStats.sessions = kept;
+      commitMutation({ immediate: !silent, sync: true });
+    }
+    return before - kept.length;
   }
 
   function deleteStudySession(sessionId) {
@@ -1143,7 +1180,8 @@ window.LBStorage = (function () {
   }
 
   function getStudySessions() {
-    return (state.studyStats && Array.isArray(state.studyStats.sessions)) ? state.studyStats.sessions : [];
+    const raw = (state.studyStats && Array.isArray(state.studyStats.sessions)) ? state.studyStats.sessions : [];
+    return raw.filter((s) => s && Number(s.durationSec || 0) >= MIN_SESSION_SECONDS);
   }
 
   function getPhrases() {
@@ -2024,7 +2062,7 @@ window.LBStorage = (function () {
       Object.values(st.vocab || {}).filter((v) => v && v.solved).length +
       Object.keys(st.customVocab || {}).length;
     const totalSec = (st.studyStats && st.studyStats.totalSeconds) || 0;
-    const sessionsCount = (st.studyStats && Array.isArray(st.studyStats.sessions)) ? st.studyStats.sessions.length : 0;
+    const sessionsCount = (st.studyStats && Array.isArray(st.studyStats.sessions)) ? st.studyStats.sessions.filter((s) => s && Number(s.durationSec || 0) >= MIN_SESSION_SECONDS).length : 0;
     const ankiReviews = (st.ankiStats && st.ankiStats.totalReviews) || 0;
     return {
       storiesCount: storySet.size,
@@ -2074,6 +2112,9 @@ window.LBStorage = (function () {
       throw new Error("ملف النسخة الاحتياطية غير صالح.");
     }
     state = hydrate(parsed);
+    if (state.studyStats && Array.isArray(state.studyStats.sessions)) {
+      state.studyStats.sessions = state.studyStats.sessions.filter((s) => s && Number(s.durationSec || 0) >= MIN_SESSION_SECONDS);
+    }
     state.lastUpdatedAt = (opts && opts.preserveTimestamp) ? opts.preserveTimestamp : Date.now();
     invalidateWordIndex();
     if (window.indexedDB) {
@@ -2122,7 +2163,9 @@ window.LBStorage = (function () {
     isStoryOpened,
     getStoryPerformance,
     getSmartNextLesson,
+    MIN_SESSION_SECONDS,
     saveStudySession,
+    pruneShortStudySessions,
     deleteStudySession,
     clearAllStudySessions,
     getStudySessions,

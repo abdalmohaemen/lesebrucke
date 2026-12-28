@@ -971,6 +971,83 @@ window.LBLabs = (function () {
     return window.LBUtils.lcsWordDiff(userText, targetText, { checkCase: true, penalizeExtra: true });
   }
 
+  // V14.5 Smart German Clause & Phrase Chunker for Dictation Order Mode (2-4 word grammatical blocks!)
+  const CHUNK_PREPS = new Set(["an","auf","aus","bei","bis","durch","für","gegen","hinter","in","mit","nach","neben","ohne","seit","über","um","unter","von","vor","während","wegen","zu","zum","zur","zwischen","trotz","statt"]);
+  const CHUNK_CONJS = new Set(["weil","obwohl","dass","wenn","als","bevor","nachdem","damit","sodass","während","ob","und","aber","oder","sondern","denn","trotzdem","deshalb","doch","jedoch","außerdem"]);
+  const CHUNK_ARTS = new Set(["der","die","das","den","dem","des","ein","eine","einen","einem","einer","eines","mein","meine","meinen","meinem","meiner","sein","seine","seinen","seinem","seiner","ihr","ihre","ihren","ihrem","ihrer","unser","unsere","unseren","unserem","unserer","dieser","diese","dieses","diesen","diesem","kein","keine","keinen","keinem","keiner","alle","viele","jeder","jede","jedes","jeden","jedem"]);
+
+  function chunkGermanSentenceForOrder(sentenceDe) {
+    const words = String(sentenceDe || "").trim().split(/\s+/).filter(Boolean);
+    const n = words.length;
+    if (n <= 4) {
+      if (n <= 2) return words;
+      const mid = Math.ceil(n / 2);
+      return [words.slice(0, mid).join(" "), words.slice(mid).join(" ")];
+    }
+
+    const clauses = [];
+    let cur = [];
+    words.forEach((w) => {
+      cur.push(w);
+      if (/[,;:—–]$/.test(w)) {
+        clauses.push(cur);
+        cur = [];
+      }
+    });
+    if (cur.length) clauses.push(cur);
+
+    const chunks = [];
+    clauses.forEach((cl) => {
+      if (cl.length <= 4) {
+        chunks.push(cl.join(" "));
+        return;
+      }
+      let buf = [];
+      for (let i = 0; i < cl.length; i++) {
+        const w = cl[i];
+        const low = w.toLowerCase().replace(/[^a-zäöüß]/g, "");
+        const prevLow = buf.length ? buf[buf.length - 1].toLowerCase().replace(/[^a-zäöüß]/g, "") : "";
+        const rem = cl.length - i;
+        let shouldBreak = false;
+
+        if (buf.length >= 2) {
+          if (CHUNK_PREPS.has(low) && rem >= 2) shouldBreak = true;
+          else if (CHUNK_CONJS.has(low) && rem >= 2) shouldBreak = true;
+          else if (CHUNK_ARTS.has(low) && !CHUNK_PREPS.has(prevLow) && rem >= 2) shouldBreak = true;
+          else if (buf.length >= 4 && rem >= 2) shouldBreak = true;
+        }
+
+        if (shouldBreak) {
+          chunks.push(buf.join(" "));
+          buf = [w];
+        } else {
+          buf.push(w);
+        }
+      }
+      if (buf.length) {
+        if (buf.length === 1 && chunks.length && chunks[chunks.length - 1].split(/\s+/).length <= 3 && !/[,;:—–]$/.test(chunks[chunks.length - 1])) {
+          chunks[chunks.length - 1] += " " + buf[0];
+        } else {
+          chunks.push(buf.join(" "));
+        }
+      }
+    });
+
+    while (chunks.length > 7) {
+      let bestI = -1, bestLen = 999;
+      for (let i = 0; i < chunks.length - 1; i++) {
+        if (/[,;:—–]$/.test(chunks[i])) continue;
+        const comb = chunks[i].split(/\s+/).length + chunks[i + 1].split(/\s+/).length;
+        if (comb < bestLen) { bestLen = comb; bestI = i; }
+      }
+      if (bestI < 0 || bestLen > 5) break;
+      chunks[bestI] = `${chunks[bestI]} ${chunks[bestI + 1]}`;
+      chunks.splice(bestI + 1, 1);
+    }
+
+    return chunks;
+  }
+
   function renderDictationBody() {
     const body = document.getElementById("dictationModalBody");
     if (!body || !dictSentences.length) return;
@@ -988,14 +1065,17 @@ window.LBLabs = (function () {
         </div>
       `;
     } else {
-      const shuffled = shuffle(words);
+      const chunks = chunkGermanSentenceForOrder(item.de);
+      const shuffledChunks = shuffle(chunks.map((c, origIdx) => ({ text: c, origIdx })));
       inputAreaHtml = `
-        <div class="order-dropzone" id="dictOrderZone"><span style="font-size:12px; color:var(--text-muted); direction:rtl;">رتّب الكلمات التي سمعتها بالضغط عليها...</span></div>
-        <div class="order-pool" id="dictOrderPool">
-          ${shuffled.map((w, i) => `<button type="button" class="word-tile" data-dtok="${esc(w)}" data-di="${i}">${esc(w)}</button>`).join("")}
+        <div style="font-size:11.6px; color:var(--text-secondary); margin-bottom:6px;">🧩 رتّب كتل الجملة (${chunks.length} كتل نحوية) بالترتيب الذي سمعته:</div>
+        <div class="order-dropzone" id="dictOrderZone"><span style="font-size:12px; color:var(--text-muted); direction:rtl;">اضغط على الكتل بالترتيب الصحيح لبناء الجملة...</span></div>
+        <div class="order-pool chunk-order-pool" id="dictOrderPool">
+          ${shuffledChunks.map((ch, i) => `<button type="button" class="word-tile chunk-tile" data-dtok="${esc(ch.text)}" data-di="${i}" data-orig-idx="${ch.origIdx}">${esc(ch.text)}</button>`).join("")}
         </div>
         <div style="display:flex; gap:8px; flex-wrap:wrap;">
           <button type="button" class="btn btn-primary btn-sm" id="dictCheckOrderBtn" style="flex:1;">✓ تحقق من السماع</button>
+          <button type="button" class="btn btn-secondary btn-sm" id="dictHintChunkBtn">💡 تلميح (+كتلة)</button>
           <button type="button" class="btn btn-secondary btn-sm" id="dictResetOrderBtn">↺ إعادة</button>
         </div>
       `;
@@ -1006,7 +1086,7 @@ window.LBLabs = (function () {
         <span style="font-size:12.5px; font-weight:700; color:var(--text-secondary);">الجملة <span class="ltr-isolate num-tab">${dictIdx + 1}/${dictSentences.length}</span></span>
         <div class="cloze-mode-pills">
           <button type="button" class="cloze-pill-btn ${dictMode === "type" ? "active" : ""}" data-dict-mode="type">✍️ كتابة حرة</button>
-          <button type="button" class="cloze-pill-btn ${dictMode === "order" ? "active" : ""}" data-dict-mode="order">🧩 تجميع كلمات</button>
+          <button type="button" class="cloze-pill-btn ${dictMode === "order" ? "active" : ""}" data-dict-mode="order">🧩 تجميع كتل</button>
         </div>
       </div>
 
@@ -1086,7 +1166,7 @@ window.LBLabs = (function () {
       const placed = [];
       function redraw() {
         if (!placed.length) {
-          zone.innerHTML = `<span style="font-size:12px; color:var(--text-muted); direction:rtl;">رتّب الكلمات التي سمعتها بالضغط عليها...</span>`;
+          zone.innerHTML = `<span style="font-size:12px; color:var(--text-muted); direction:rtl;">اضغط على الكتل بالترتيب الصحيح لبناء الجملة...</span>`;
           return;
         }
         zone.innerHTML = placed.map((p, i) => `<button type="button" class="word-tile placed" data-dp="${i}">${esc(p.w)}</button>`).join("");
@@ -1101,11 +1181,44 @@ window.LBLabs = (function () {
       }
       pool.querySelectorAll(".word-tile").forEach((b) => {
         b.addEventListener("click", () => {
-          placed.push({ w: b.dataset.dtok, di: b.dataset.di });
+          placed.push({ w: b.dataset.dtok, di: b.dataset.di, origIdx: Number(b.dataset.origIdx) });
           b.style.display = "none";
           redraw();
         });
       });
+      const hintChunkBtn = body.querySelector("#dictHintChunkBtn");
+      if (hintChunkBtn) {
+        hintChunkBtn.addEventListener("click", () => {
+          // Verify placed prefix first: return any misplaced chunks cleanly back to pool before inserting next exact chunk!
+          let firstWrong = -1;
+          for (let i = 0; i < placed.length; i++) {
+            if (placed[i].origIdx !== i) { firstWrong = i; break; }
+          }
+          let clearedWrong = false;
+          if (firstWrong >= 0) {
+            const removed = placed.splice(firstWrong);
+            removed.forEach((rem) => {
+              const pb = pool.querySelector(`[data-di="${rem.di}"]`);
+              if (pb) pb.style.display = "";
+            });
+            clearedWrong = true;
+          }
+
+          const nextExpectedOrigIdx = placed.length;
+          const targetTile = pool.querySelector(`.word-tile[data-orig-idx="${nextExpectedOrigIdx}"]`);
+          if (targetTile && targetTile.style.display !== "none") {
+            placed.push({ w: targetTile.dataset.dtok, di: targetTile.dataset.di, origIdx: nextExpectedOrigIdx });
+            targetTile.style.display = "none";
+            redraw();
+            if (clearedWrong) {
+              window.LBApp.showToast("💡 تم تصحيح الموضع وإدراج الكتلة الصحيحة التالية.");
+            }
+          } else {
+            redraw();
+            window.LBApp.showToast("✓ جميع كتل الجملة موضوعة بالترتيب الصحيح بالفعل!");
+          }
+        });
+      }
       body.querySelector("#dictResetOrderBtn").addEventListener("click", () => {
         placed.length = 0;
         pool.querySelectorAll(".word-tile").forEach((b) => (b.style.display = ""));

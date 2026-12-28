@@ -273,10 +273,19 @@ window.LBAnkiStudio = (function () {
      AUTO-SAVE CHECKPOINT EVERY N CARDS (Default: 5 Cards)
      ========================================================= */
   function flushCheckpoint(isFinal = false) {
-    if (!activeSession || activeSession.sinceCheckpoint <= 0) return false;
-    const count = activeSession.sinceCheckpoint;
+    if (!activeSession || activeSession.reviewedTotal <= 0) return false;
     const now = Date.now();
-    const durSec = Math.max(10, Math.round((now - activeSession.checkpointStartTs) / 1000));
+    const totalDurSec = Math.max(1, Math.round((now - activeSession.startTs) / 1000));
+    const minSec = (window.LBStorage && window.LBStorage.MIN_SESSION_SECONDS) || 240;
+
+    activeSession.sinceCheckpoint = 0;
+    activeSession.checkpointStartTs = now;
+
+    // V14.5: Log ONE consolidated Anki study session only when >= 4 minutes (all SRS progress & daily seconds remain saved!)
+    if (totalDurSec < minSec) {
+      if (window.LBInsights) window.LBInsights.renderDashboard();
+      return false;
+    }
 
     const deckTag = activeSession.deckTitle || "Anki المدمج";
     const modeParts = [];
@@ -285,24 +294,19 @@ window.LBAnkiStudio = (function () {
     if (activeSession.modesUsed.mental > 0) modeParts.push(`ذهني:${activeSession.modesUsed.mental}`);
 
     window.LBStorage.saveStudySession({
-      id: `anki_${now}_${Math.random().toString(36).slice(2, 6)}`,
+      id: activeSession.sessionRecordId || `anki_${activeSession.startTs}`,
       dateKey: `${new Date(now).getFullYear()}-${String(new Date(now).getMonth() + 1).padStart(2, "0")}-${String(new Date(now).getDate()).padStart(2, "0")}`,
-      startTs: activeSession.checkpointStartTs,
+      startTs: activeSession.startTs,
       endTs: now,
-      durationSec: durSec,
-      wordsCount: count,
+      durationSec: totalDurSec,
+      wordsCount: activeSession.reviewedTotal,
       quizzesCount: 0,
       stories: [{ id: activeSession.deckId, titleDe: `🃏 ${deckTag}`, titleAr: "مراجعة Anki المدمج" }],
-      note: `Anki المدمج (${count} بطاقات${isFinal ? " • ختام الجلسة" : " • حفظ تلقائي"} | سهل:${activeSession.counts.easy} متوسط:${activeSession.counts.medium} صعب:${activeSession.counts.hard}${modeParts.length ? " | " + modeParts.join(" ") : ""})`
+      note: `Anki المدمج (${activeSession.reviewedTotal} بطاقة${isFinal ? " • مكتملة" : ""} | سهل:${activeSession.counts.easy} متوسط:${activeSession.counts.medium} صعب:${activeSession.counts.hard}${modeParts.length ? " | " + modeParts.join(" ") : ""})`
     });
 
-    activeSession.sinceCheckpoint = 0;
-    activeSession.checkpointStartTs = now;
     activeSession.checkpointsSaved += 1;
-
-    if (!isFinal) {
-      window.LBApp.showToast(`💾 تم حفظ تقدّم الجلسة تلقائياً (${activeSession.reviewedTotal} بطاقات) ✓`);
-    }
+    if (window.LBInsights) window.LBInsights.renderDashboard();
     return true;
   }
 
@@ -699,6 +703,7 @@ window.LBAnkiStudio = (function () {
       showHint: false,
       evalResult: null,
       cardShownAt: performance.now(),
+      sessionRecordId: `anki_${now}_${Math.random().toString(36).slice(2, 6)}`,
       startTs: now,
       checkpointStartTs: now,
       reviewedTotal: 0,
@@ -763,7 +768,7 @@ window.LBAnkiStudio = (function () {
           <p style="margin-bottom:14px;">
             راجعت <strong class="ltr-isolate num-tab">${sess.reviewedTotal}</strong> بطاقة • متوسط الاستجابة: <strong class="ltr-isolate num-tab">${avgSec} ث</strong><br/>
             🟢 سهلة: <b>${sess.counts.easy}</b> &nbsp;•&nbsp; 🟡 متوسطة: <b>${sess.counts.medium}</b> &nbsp;•&nbsp; 🔴 صعبة: <b>${sess.counts.hard}</b><br/>
-            <span style="color:var(--success); font-weight:700;">💾 تم حفظ الجلسة (${sess.checkpointsSaved} نقطة حفظ) وتحديث منحنى الذاكرة وبصمة الـ AI ✓</span>
+            <span style="color:var(--success); font-weight:700;">${sess.checkpointsSaved > 0 ? "💾 تم تسجيل الجلسة في السجل وتحديث منحنى الذاكرة وبصمة الـ AI ✓" : "✓ تم حفظ تقدّم كل البطاقات وتحديث منحنى الذاكرة وبصمة الـ AI (تُسجّل الجلسة في السجل بدءاً من 4 دقائق)"}</span>
           </p>
           <div style="display:flex; gap:9px; justify-content:center; flex-wrap:wrap;">
             <button type="button" class="btn btn-primary btn-sm" id="ankiDoneAgainBtn">🔁 مراجعة رزمة أخرى</button>
@@ -945,7 +950,7 @@ window.LBAnkiStudio = (function () {
         <div class="anki-stage-topbar">
           <button type="button" class="btn btn-secondary btn-sm" id="ankiExitSessionBtn" style="padding:6px 11px;">→ إنهاء</button>
           <div class="anki-stage-center-meta">
-            ${leftForCp !== null ? `<span class="anki-checkpoint-pill ${sess.checkpointsSaved > 0 && sess.sinceCheckpoint === 0 ? "saved" : ""}">💾 بعد ${leftForCp}</span>` : ""}
+            ${sess.checkpointsSaved > 0 ? `<span class="anki-checkpoint-pill saved">💾 مسجّلة في السجل ✓</span>` : `<span class="anki-checkpoint-pill" title="تُحفظ كل بطاقة فورياً؛ وتُسجّل كجلسة في السجل بدءاً من 4 دقائق">✓ حفظ فوري</span>`}
             <span class="anki-checkpoint-pill ltr-isolate">${sess.idx + 1} / ${total}</span>
             <button type="button" class="icon-btn ${isFsNow ? "fs-active" : ""}" id="ankiStageFsBtn" title="ملء الشاشة" style="width:32px;height:32px;font-size:14px;">${isFsNow ? "✕" : "⛶"}</button>
           </div>

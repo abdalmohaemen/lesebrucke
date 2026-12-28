@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-LeseBrücke V14.4 — Automated Static QA Gate
+LeseBrücke V14.5.1 — Automated Static QA Gate
 Runs automatically in GitHub Actions before building audio/catalog or deploying!
 Verifies:
   1. Zero duplicate DOM IDs in index.html & zero missing static DOM IDs referenced in JS

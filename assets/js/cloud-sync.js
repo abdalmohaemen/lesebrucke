@@ -121,7 +121,7 @@ window.LBCloudSync = (function () {
     copy.lastUpdatedAt = Math.max(Number(copy.lastUpdatedAt || 0), now);
     return {
       schema: "lesebruecke-cloud-v3",
-      appVersion: "14.4",
+      appVersion: "14.5.1",
       syncedAt: copy.lastUpdatedAt,
       uploadedAt: now,
       state: copy
@@ -549,6 +549,7 @@ window.LBCloudSync = (function () {
     const sessMap = new Map();
     const considerSession = (s) => {
       if (!s || !s.id) return;
+      if (Number(s.durationSec || 0) < (window.LBStorage.MIN_SESSION_SECONDS || 240)) return; // V14.5.1: Ignore <4m micro-sessions!
       const delTs = Number(tombstones.sessions[s.id] || 0);
       if (delTs > Number(s.endTs || s.startTs || 0)) return; // Deleted!
       sessMap.set(s.id, s);

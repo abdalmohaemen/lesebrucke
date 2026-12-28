@@ -658,39 +658,276 @@ window.LBReader = (function () {
     if (pill) pill.classList.remove("open");
   }
 
-  function tokenizeSentenceForInlineAudio(sentenceDe) {
-    const wordRe = window.LBUtils.makeGermanWordRegex();
-    let out = "";
-    let last = 0;
-    let m;
-    while ((m = wordRe.exec(sentenceDe)) !== null) {
-      if (m.index > last) out += escapeHtml(sentenceDe.slice(last, m.index));
-      out += `<span class="inline-read-tok" data-ch-start="${m.index}" data-ch-end="${wordRe.lastIndex}">${escapeHtml(m[0])}</span>`;
-      last = wordRe.lastIndex;
-    }
-    if (last < sentenceDe.length) out += escapeHtml(sentenceDe.slice(last));
-    return out;
+  // V14.5: Continuous Whole-Story Sentence Index + Rich Vocab Highlighting + Touch Swipe!
+  let activeSentNavState = null; // { pIdx, sIdx, flatIdx, totalCount, goPrev, goNext }
+  let sentSwipeWired = false;
+
+  function getAllStorySentencesFlat(story) {
+    if (!story) return [];
+    const cleanParas = extractCleanGermanParagraphs(story);
+    const flat = [];
+    cleanParas.forEach((cleanPara, pIdx) => {
+      const sents = getSentencesForParagraph(story, pIdx, cleanPara);
+      sents.forEach((sentObj, sIdx) => {
+        flat.push({
+          globalIdx: flat.length,
+          pIdx,
+          sIdx,
+          paraSentCount: sents.length,
+          sentObj
+        });
+      });
+    });
+    return flat;
   }
 
-  // Sentence Translation + Structural Syntax Breakdown + Optional Mini-Exercise Inspector
-  function openSentenceInspector(pIdx, sIdx, anchorEl) {
+  function buildRichSentenceInspectorHtml(story, pIdx, sIdx, sentsInPara, sentObj) {
+    const sentenceDe = String((sentObj && sentObj.de) || "");
+    const vocabById = new Map((story.vocab || []).map((v) => [v.id, v]));
+    const lookupSec = buildSecondaryLookup(story.secondaryVocab || {});
+    const customList = window.LBStorage.getCustomVocabForStory(story.id) || [];
+    const customByWord = new Map();
+    customList.forEach((cv) => {
+      if (cv && cv.wordDe) customByWord.set(cv.wordDe.trim().toLowerCase(), cv);
+    });
+
+    const rawPara = (story.paragraphs || [])[pIdx] || "";
+    const segments = parseRawParagraphSegments(rawPara);
+    const cleanPara = segments.map((s) => s.text).join("");
+
+    // Cumulative offset search handles even identical repeated sentences inside the same paragraph!
+    let searchCursor = 0;
+    if (Array.isArray(sentsInPara) && sIdx > 0) {
+      for (let i = 0; i < sIdx; i++) {
+        const prevDe = String((sentsInPara[i] && sentsInPara[i].de) || "");
+        if (!prevDe) continue;
+        const pos = cleanPara.indexOf(prevDe, searchCursor);
+        if (pos >= 0) searchCursor = pos + prevDe.length;
+      }
+    }
+    let sentOffsetInPara = cleanPara.indexOf(sentenceDe, searchCursor);
+    if (sentOffsetInPara < 0) sentOffsetInPara = cleanPara.indexOf(sentenceDe);
+
+    const primarySpans = [];
+    if (sentOffsetInPara >= 0) {
+      const sentEndInPara = sentOffsetInPara + sentenceDe.length;
+      segments.forEach((seg) => {
+        if (seg.type !== "primary") return;
+        if (seg.start >= sentOffsetInPara && seg.end <= sentEndInPara) {
+          const vObj = vocabById.get(seg.id);
+          if (vObj) {
+            primarySpans.push({
+              start: seg.start - sentOffsetInPara,
+              end: seg.end - sentOffsetInPara,
+              vocabObj: vObj,
+              surface: seg.text
+            });
+          }
+        }
+      });
+    }
+    primarySpans.sort((a, b) => a.start - b.start);
+
+    const foundItems = [];
+    const seenKeys = new Map();
+    const pushItem = (item) => {
+      const k = `${item.kind}::${item.key.toLowerCase()}`;
+      if (seenKeys.has(k)) return seenKeys.get(k);
+      item.idx = foundItems.length;
+      seenKeys.set(k, item.idx);
+      foundItems.push(item);
+      return item.idx;
+    };
+
+    const renderPlainSlice = (sliceText, baseOffset) => {
+      const wordRe = window.LBUtils.makeGermanWordRegex();
+      let html = "";
+      let last = 0;
+      let m;
+      while ((m = wordRe.exec(sliceText)) !== null) {
+        if (m.index > last) html += escapeHtml(sliceText.slice(last, m.index));
+        const w = m[0];
+        const chStart = baseOffset + m.index;
+        const chEnd = baseOffset + wordRe.lastIndex;
+        const customHit = customByWord.get(w.toLowerCase()) || null;
+        const secMeaning = lookupSec(w);
+
+        if (customHit) {
+          const itemIdx = pushItem({
+            kind: "note",
+            key: customHit.wordDe,
+            wordDe: customHit.wordDe,
+            surface: w,
+            meaningAr: customHit.meaningAr || "",
+            lemma: "ملاحظتك المحفوظة",
+            grammarNote: customHit.grammarNote || ""
+          });
+          html += `<span class="inline-read-tok sent-tok-note" data-ch-start="${chStart}" data-ch-end="${chEnd}" data-sent-vocab-idx="${itemIdx}" title="اضغط لمعنى الكلمة">${escapeHtml(w)}</span>`;
+        } else if (secMeaning) {
+          const itemIdx = pushItem({
+            kind: "secondary",
+            key: w,
+            wordDe: w,
+            surface: w,
+            meaningAr: secMeaning,
+            lemma: "كلمة مساعدة / صعبة",
+            grammarNote: ""
+          });
+          html += `<span class="inline-read-tok sent-tok-sec" data-ch-start="${chStart}" data-ch-end="${chEnd}" data-sent-vocab-idx="${itemIdx}" title="اضغط لمعنى الكلمة">${escapeHtml(w)}</span>`;
+        } else {
+          html += `<span class="inline-read-tok" data-ch-start="${chStart}" data-ch-end="${chEnd}">${escapeHtml(w)}</span>`;
+        }
+        last = wordRe.lastIndex;
+      }
+      if (last < sliceText.length) html += escapeHtml(sliceText.slice(last));
+      return html;
+    };
+
+    let outHtml = "";
+    let cursor = 0;
+    primarySpans.forEach((ps) => {
+      if (ps.start < cursor) return;
+      if (ps.start > cursor) {
+        outHtml += renderPlainSlice(sentenceDe.slice(cursor, ps.start), cursor);
+      }
+      const v = ps.vocabObj;
+      const itemIdx = pushItem({
+        kind: "primary",
+        key: v.id,
+        wordDe: v.wordDe || ps.surface,
+        surface: ps.surface,
+        meaningAr: v.meaningAr || "",
+        lemma: v.lemma || "",
+        grammarNote: v.grammarNote || "",
+        contextNoteAr: v.contextNoteAr || ""
+      });
+      outHtml += `<span class="inline-read-tok sent-tok-primary" data-ch-start="${ps.start}" data-ch-end="${ps.end}" data-sent-vocab-idx="${itemIdx}" title="كلمة أساسية — اضغط للتفاصيل">${escapeHtml(ps.surface)}</span>`;
+      cursor = ps.end;
+    });
+
+    if (cursor < sentenceDe.length) {
+      outHtml += renderPlainSlice(sentenceDe.slice(cursor), cursor);
+    }
+
+    const rank = { primary: 0, note: 1, secondary: 2 };
+    const sortedItems = foundItems.slice().sort((a, b) => rank[a.kind] - rank[b.kind]);
+    return { html: outHtml, items: foundItems, sortedItems };
+  }
+
+  function ensureSentenceSwipeListeners(popup) {
+    if (!popup || sentSwipeWired) return;
+    sentSwipeWired = true;
+
+    let startX = 0, startY = 0, curDx = 0, tracking = false, horizontalLocked = false;
+
+    popup.addEventListener("touchstart", (e) => {
+      if (!popup.classList.contains("syntax-theme") || !popup.classList.contains("open") || !activeSentNavState) return;
+      if (e.touches.length !== 1) return;
+      const tgt = e.target;
+      if (tgt && tgt.closest("input, textarea, select, .sent-stepper-strip, .sent-vocab-chips")) return;
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      curDx = 0;
+      tracking = true;
+      horizontalLocked = false;
+      popup.style.transition = "none";
+    }, { passive: true });
+
+    popup.addEventListener("touchmove", (e) => {
+      if (!tracking || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - startX;
+      const dy = e.touches[0].clientY - startY;
+      if (!horizontalLocked) {
+        if (Math.abs(dy) > 16 && Math.abs(dy) > Math.abs(dx)) {
+          tracking = false;
+          popup.style.transform = "";
+          popup.style.transition = "";
+          return;
+        }
+        if (Math.abs(dx) > 14 && Math.abs(dx) > Math.abs(dy) * 1.25) {
+          horizontalLocked = true;
+        }
+      }
+      if (horizontalLocked) {
+        curDx = dx;
+        const damped = Math.max(-72, Math.min(72, dx * 0.45));
+        popup.style.transform = `translateX(${damped}px)`;
+      }
+    }, { passive: true });
+
+    const finishSwipe = () => {
+      if (!tracking) return;
+      tracking = false;
+      popup.style.transition = "transform 0.18s ease";
+      popup.style.transform = "";
+      if (horizontalLocked && activeSentNavState) {
+        // Swipe Left (dx < -52) -> Next sentence (`التالية ←`) | Swipe Right (dx > 52) -> Prev sentence (`→ السابقة`)
+        if (curDx < -52 && activeSentNavState.goNext) {
+          if (window.LBSfx) window.LBSfx.vibrate(10);
+          activeSentNavState.goNext();
+        } else if (curDx > 52 && activeSentNavState.goPrev) {
+          if (window.LBSfx) window.LBSfx.vibrate(10);
+          activeSentNavState.goPrev();
+        }
+      }
+      setTimeout(() => { popup.style.transition = ""; }, 190);
+    };
+
+    popup.addEventListener("touchend", finishSwipe, { passive: true });
+    popup.addEventListener("touchcancel", finishSwipe, { passive: true });
+
+    document.addEventListener("keydown", (e) => {
+      if (!activeSentNavState || !popup.classList.contains("open") || !popup.classList.contains("syntax-theme")) return;
+      const tag = (e.target && e.target.tagName) || "";
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if (e.key === "ArrowLeft" && activeSentNavState.goNext) {
+        e.preventDefault();
+        activeSentNavState.goNext();
+      } else if (e.key === "ArrowRight" && activeSentNavState.goPrev) {
+        e.preventDefault();
+        activeSentNavState.goPrev();
+      }
+    });
+  }
+
+  function openSentenceInspector(pIdx, sIdx, anchorEl, slideDir = null) {
     if (!currentStory) return;
     if (window.LBAudioReader && window.LBAudioReader.stopInlineGerman) window.LBAudioReader.stopInlineGerman();
     if (window.LBLabs && window.LBLabs.cleanupMirrorRecording) window.LBLabs.cleanupMirrorRecording();
+
+    const flatList = getAllStorySentencesFlat(currentStory);
+    const curFlatPos = flatList.findIndex((x) => x.pIdx === pIdx && x.sIdx === sIdx);
+    if (curFlatPos < 0) return;
+
     const cleanPara = extractCleanGermanParagraphs(currentStory)[pIdx] || "";
     const sents = getSentencesForParagraph(currentStory, pIdx, cleanPara);
     const sentObj = sents[sIdx];
     if (!sentObj) return;
 
+    const prevEntry = curFlatPos > 0 ? flatList[curFlatPos - 1] : null;
+    const nextEntry = curFlatPos < flatList.length - 1 ? flatList[curFlatPos + 1] : null;
+
+    const goPrev = prevEntry ? () => openSentenceInspector(prevEntry.pIdx, prevEntry.sIdx, null, "prev") : null;
+    const goNext = nextEntry ? () => openSentenceInspector(nextEntry.pIdx, nextEntry.sIdx, null, "next") : null;
+    activeSentNavState = { pIdx, sIdx, flatIdx: curFlatPos, totalCount: flatList.length, goPrev, goNext };
+
     if (activeSentEl) activeSentEl.classList.remove("active-sent");
     const realSentEl = document.querySelector(`#readerTextContainer .sent-span[data-p="${pIdx}"][data-s="${sIdx}"]`);
     activeSentEl = realSentEl || null;
-    if (activeSentEl) activeSentEl.classList.add("active-sent");
+    if (activeSentEl) {
+      activeSentEl.classList.add("active-sent");
+      if (slideDir) {
+        try { activeSentEl.scrollIntoView({ behavior: "smooth", block: "center" }); } catch (e) {}
+      }
+    }
 
     const popup = document.getElementById("vocabPopup");
     const backdrop = document.getElementById("vocabPopupBackdrop");
+    const wasAlreadyOpen = popup.classList.contains("open");
     popup.classList.add("syntax-theme");
+    ensureSentenceSwipeListeners(popup);
 
+    const richSent = buildRichSentenceInspectorHtml(currentStory, pIdx, sIdx, sents, sentObj);
     const hasSyntax = !!sentObj.isComplex && !!sentObj.explanationAr;
     const chunksHtml = (sentObj.chunks || []).map((ch) => `
       <div class="syntax-chunk">
@@ -699,7 +936,6 @@ window.LBReader = (function () {
       </div>
     `).join("");
 
-    // Quick Sentence Stepper Pills (1, 2, 3 ✦, 4) so user always starts at 1 and can jump smoothly!
     const sentPillsHtml = sents.length > 1 ? `
       <div class="sent-stepper-strip" id="sentStepperStrip">
         ${sents.map((s, idx) => `
@@ -710,7 +946,23 @@ window.LBReader = (function () {
       </div>
     ` : "";
 
-    // Collapsible Syntax Breakdown Accordion (Collapsed by default for clean, uncluttered reading!)
+    const sentVocabStripHtml = richSent.sortedItems.length ? `
+      <div class="sent-vocab-strip" id="sentVocabStrip">
+        <div class="sent-vocab-strip-head">
+          <span>💎 كلمات الجملة (${richSent.sortedItems.length}) — اضغط لأي كلمة للتفاصيل:</span>
+        </div>
+        <div class="sent-vocab-chips">
+          ${richSent.sortedItems.map((it) => `
+            <button type="button" class="sent-vocab-chip is-${it.kind}" data-sent-vocab-idx="${it.idx}">
+              <strong class="ltr-isolate">${escapeHtml(it.wordDe)}</strong>
+              <span>${escapeHtml(it.meaningAr)}</span>
+            </button>
+          `).join("")}
+        </div>
+        <div class="sent-vocab-detail" id="sentVocabDetailBox" style="display:none;"></div>
+      </div>
+    ` : "";
+
     const syntaxDropdownHtml = hasSyntax ? `
       <div class="sent-accordion" id="sentSyntaxAccordion">
         <button type="button" class="sent-accordion-trigger" id="sentSyntaxToggleBtn" aria-expanded="false">
@@ -732,7 +984,6 @@ window.LBReader = (function () {
       </div>
     ` : "";
 
-    // Collapsible Mini-Exercise Accordion (Collapsed by default!)
     const miniExHtml = sentObj.miniExercise ? `
       <div class="sent-accordion ex-accordion" id="sentMiniExAccordion">
         <button type="button" class="sent-accordion-trigger" id="sentMiniExToggleBtn" aria-expanded="false">
@@ -763,52 +1014,67 @@ window.LBReader = (function () {
       ? `<div class="sent-inspect-ar">${escapeHtml(sentObj.ar)}</div>`
       : `<div class="sent-inspect-ar" style="color:var(--text-secondary); font-size:13.5px;">لا توجد ترجمة مدمجة لهذه الجملة — اضغط زر 🌐 لترجمتها فوراً عبر جوجل.</div>`;
 
+    const slideCls = slideDir === "next" ? "sent-slide-next" : (slideDir === "prev" ? "sent-slide-prev" : "");
+
     popup.innerHTML = `
-      <div class="popup-header" style="margin-bottom:10px;">
-        <div>
-          <div style="font-size:15px; font-weight:800; color:var(--syntax-accent);">
-            ${hasSyntax ? "🧩 ترجمة وتحليل الجملة" : "💬 ترجمة الجملة"}
+      <div class="sent-inspector-body ${slideCls}">
+        <div class="popup-header" style="margin-bottom:8px;">
+          <div>
+            <div style="font-size:15px; font-weight:800; color:var(--syntax-accent);">
+              ${hasSyntax ? "🧩 ترجمة وتحليل الجملة" : "💬 ترجمة الجملة"}
+            </div>
+            <div style="font-size:11.5px; color:var(--text-secondary);">
+              الفقرة ${pIdx + 1} • جملة <span class="ltr-isolate num-tab">${sIdx + 1}/${sents.length}</span> • النص <span class="ltr-isolate num-tab" style="color:var(--syntax-accent); font-weight:800;">${curFlatPos + 1}/${flatList.length}</span>
+            </div>
           </div>
-          <div style="font-size:11.6px; color:var(--text-secondary);">الفقرة ${pIdx + 1} • الجملة <span class="ltr-isolate num-tab">${sIdx + 1}/${sents.length}</span></div>
+          <div class="popup-tools">
+            <button class="icon-btn" id="sentQuoteCardBtn" title="حفظ الجملة كبطاقة اقتباس مصوّرة PNG" style="width:32px;height:32px;font-size:14px;">🖼️</button>
+            <button class="icon-btn ${window.LBStorage.isPhraseSaved(sentObj.de) ? "starred" : ""}" id="sentStarPhraseBtn" title="حفظ الجملة كقالب جاهز في بنك التعبيرات" style="width:32px;height:32px;font-size:15px;">${window.LBStorage.isPhraseSaved(sentObj.de) ? "★" : "☆"}</button>
+            <button class="icon-btn" id="sentGtBtn" title="ترجمة جوجل" style="width:32px;height:32px;font-size:14px;">🌐</button>
+            <button class="icon-btn" id="sentSpeakBtn" title="استماع للجملة" style="width:32px;height:32px;font-size:14px;">🔊</button>
+            <button class="icon-btn" id="sentCloseBtn" title="إغلاق" style="width:32px;height:32px;font-size:13px;">✕</button>
+          </div>
         </div>
-        <div class="popup-tools">
-          <button class="icon-btn" id="sentQuoteCardBtn" title="حفظ الجملة كبطاقة اقتباس مصوّرة PNG" style="width:32px;height:32px;font-size:14px;">🖼️</button>
-          <button class="icon-btn ${window.LBStorage.isPhraseSaved(sentObj.de) ? "starred" : ""}" id="sentStarPhraseBtn" title="حفظ الجملة كقالب جاهز في بنك التعبيرات" style="width:32px;height:32px;font-size:15px;">${window.LBStorage.isPhraseSaved(sentObj.de) ? "★" : "☆"}</button>
-          <button class="icon-btn" id="sentGtBtn" title="ترجمة جوجل" style="width:32px;height:32px;font-size:14px;">🌐</button>
-          <button class="icon-btn" id="sentSpeakBtn" title="استماع للجملة" style="width:32px;height:32px;font-size:14px;">🔊</button>
-          <button class="icon-btn" id="sentCloseBtn" title="إغلاق" style="width:32px;height:32px;font-size:13px;">✕</button>
+
+        ${sentPillsHtml}
+
+        <div class="sent-inspect-de sent-de-tappable" id="sentInspectDeBox" title="اضغط على أي كلمة ملوّنة لمعناها، أو على المساحة الفارغة للاستماع">${richSent.html}</div>
+        ${sentVocabStripHtml}
+        ${arBlock}
+        <div class="mirror-bar" id="sentVoiceMirrorBar"></div>
+
+        ${syntaxDropdownHtml}
+        ${miniExHtml}
+        <div class="ai-inline-explain-wrap">
+          <button type="button" class="btn btn-info btn-sm" id="popupAiExplainBtn" style="width:100%;">🤖 لماذا جاءت هكذا؟ (شرح المعلم الذكي للإعراب والتركيب)</button>
+          <div id="popupAiExplainBox" style="display:none; margin-top:8px;"></div>
         </div>
-      </div>
 
-      ${sentPillsHtml}
+        <div class="sent-swipe-hint">↔ اسحب يميناً أو يساراً للتنقل المتصل عبر جميع جمل النص (${curFlatPos + 1}/${flatList.length})</div>
 
-      <div class="sent-inspect-de sent-de-tappable" id="sentInspectDeBox" title="اضغط للاستماع للجملة بالألمانية">${tokenizeSentenceForInlineAudio(sentObj.de)}</div>
-      ${arBlock}
-      <div class="mirror-bar" id="sentVoiceMirrorBar"></div>
-
-      ${syntaxDropdownHtml}
-      ${miniExHtml}
-      <div class="ai-inline-explain-wrap">
-        <button type="button" class="btn btn-info btn-sm" id="popupAiExplainBtn" style="width:100%;">🤖 لماذا جاءت هكذا؟ (شرح المعلم الذكي للإعراب والتركيب)</button>
-        <div id="popupAiExplainBox" style="display:none; margin-top:8px;"></div>
-      </div>
-
-      <div class="sent-nav-row">
-        <button class="btn btn-secondary btn-sm" id="sentPrevBtn" ${sIdx <= 0 ? "disabled style='opacity:.4;'" : ""}>→ السابقة</button>
-        <button class="btn btn-secondary btn-sm" id="sentCopyBtn">📋 نسخ الجملة</button>
-        <button class="btn btn-secondary btn-sm" id="sentNextBtn" ${sIdx >= sents.length - 1 ? "disabled style='opacity:.4;'" : ""}>التالية ←</button>
+        <div class="sent-nav-row">
+          <button class="btn btn-secondary btn-sm" id="sentPrevBtn" ${!prevEntry ? "disabled style='opacity:.4;'" : ""}>→ السابقة</button>
+          <button class="btn btn-secondary btn-sm" id="sentCopyBtn">📋 نسخ الجملة</button>
+          <button class="btn btn-secondary btn-sm" id="sentNextBtn" ${!nextEntry ? "disabled style='opacity:.4;'" : ""}>التالية ←</button>
+        </div>
       </div>
     `;
 
     backdrop.classList.add("open");
     popup.classList.add("open");
-    if (window.LBHistory) window.LBHistory.pushOverlay("vocabPopup");
-    positionPopup(anchorEl || realSentEl, popup);
+    popup.scrollTop = 0;
+    if (!wasAlreadyOpen && window.LBHistory) window.LBHistory.pushOverlay("vocabPopup");
+    // Keep desktop popup calmly anchored during continuous swipe/arrow navigation (avoids jumping during smooth scroll!)
+    if (!wasAlreadyOpen || !slideDir || window.innerWidth <= 640) {
+      positionPopup(anchorEl || realSentEl, popup);
+    }
 
     popup.querySelector("#sentCloseBtn").addEventListener("click", () => closeVocabPopup(false));
     const sentSpeakBtn = popup.querySelector("#sentSpeakBtn");
     const sentDeBox = popup.querySelector("#sentInspectDeBox");
+    const detailBox = popup.querySelector("#sentVocabDetailBox");
     let inlineActiveEl = null;
+    let activeVocabIdx = -1;
 
     const clearInlineWordHl = () => {
       if (inlineActiveEl) {
@@ -816,6 +1082,43 @@ window.LBReader = (function () {
         inlineActiveEl = null;
       }
     };
+
+    const showInlineVocabDetail = (vIdx) => {
+      const item = richSent.items[vIdx];
+      if (!item || !detailBox) return;
+      if (activeVocabIdx === vIdx && detailBox.style.display === "block") {
+        detailBox.style.display = "none";
+        activeVocabIdx = -1;
+        popup.querySelectorAll(".sent-vocab-chip.active").forEach((c) => c.classList.remove("active"));
+        return;
+      }
+      activeVocabIdx = vIdx;
+      popup.querySelectorAll(".sent-vocab-chip").forEach((c) => c.classList.toggle("active", Number(c.dataset.sentVocabIdx) === vIdx));
+      const kindBadge = item.kind === "primary" ? "🔴 أساسية" : (item.kind === "note" ? "⭐ ملاحظتك" : "💠 مساعدة");
+      detailBox.style.display = "block";
+      detailBox.innerHTML = `
+        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:4px;">
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <strong class="ltr-isolate" style="font-family:var(--font-de); font-size:15px;">${escapeHtml(item.wordDe)}</strong>
+            <span class="sent-v-kind is-${item.kind}">${kindBadge}</span>
+          </div>
+          <button type="button" class="icon-btn" id="sentVocabDetailSpeakBtn" title="نطق الكلمة" style="width:28px;height:28px;font-size:12px;">🔊</button>
+        </div>
+        <div style="font-size:13.8px; font-weight:800; color:var(--accent); margin-bottom:3px;">${escapeHtml(item.meaningAr)}</div>
+        ${item.lemma ? `<div class="ltr-isolate" style="font-size:11.6px; color:var(--text-secondary); text-align:left; font-family:var(--font-de);">${escapeHtml(item.lemma)}</div>` : ""}
+        ${item.grammarNote ? `<div style="font-size:11.8px; color:var(--text-secondary); margin-top:3px; line-height:1.5;">📌 ${escapeHtml(item.grammarNote)}</div>` : ""}
+        ${item.contextNoteAr ? `<div style="font-size:11.8px; color:var(--text-secondary); margin-top:2px; line-height:1.5;">💡 ${escapeHtml(item.contextNoteAr)}</div>` : ""}
+      `;
+      const spk = detailBox.querySelector("#sentVocabDetailSpeakBtn");
+      if (spk) spk.addEventListener("click", (ev) => { ev.stopPropagation(); speakGerman(item.wordDe); });
+    };
+
+    popup.querySelectorAll("[data-sent-vocab-idx]").forEach((el) => {
+      el.addEventListener("click", (ev) => {
+        ev.stopPropagation();
+        showInlineVocabDetail(Number(el.dataset.sentVocabIdx));
+      });
+    });
 
     sentSpeakBtn.addEventListener("click", () => {
       if (!window.LBAudioReader || !window.LBAudioReader.speakInlineGerman) {
@@ -857,20 +1160,21 @@ window.LBReader = (function () {
         }
       });
     });
-    // Tap directly on the German sentence box to read aloud!
+
     if (sentDeBox) {
-      sentDeBox.addEventListener("click", () => sentSpeakBtn.click());
+      sentDeBox.addEventListener("click", (e) => {
+        if (e.target && e.target.closest("[data-sent-vocab-idx]")) return;
+        sentSpeakBtn.click();
+      });
     }
 
-    // Wire Sentence Stepper Pills (1, 2, 3, 4)
     popup.querySelectorAll("[data-jump-sent]").forEach((pill) => {
       pill.addEventListener("click", () => {
         const nextIdx = Number(pill.dataset.jumpSent);
-        if (nextIdx !== sIdx) openSentenceInspector(pIdx, nextIdx, null);
+        if (nextIdx !== sIdx) openSentenceInspector(pIdx, nextIdx, null, nextIdx > sIdx ? "next" : "prev");
       });
     });
 
-    // Wire Collapsible Syntax Breakdown & Mini-Exercise Accordions
     const synBtn = popup.querySelector("#sentSyntaxToggleBtn");
     const synAcc = popup.querySelector("#sentSyntaxAccordion");
     if (synBtn && synAcc) {
@@ -896,6 +1200,7 @@ window.LBReader = (function () {
         contextSentence: sentObj.de
       });
     }
+
     popup.querySelector("#sentGtBtn").addEventListener("click", () => launchGoogleTranslateExternal(sentObj.de, false));
     const quoteBtn = popup.querySelector("#sentQuoteCardBtn");
     if (quoteBtn) {
@@ -917,39 +1222,37 @@ window.LBReader = (function () {
           window.LBStorage.deletePhraseByDe(sentObj.de);
           starBtn.classList.remove("starred");
           starBtn.textContent = "☆";
-          window.LBApp.showToast("تمت إزالة الجملة من بنك القوالب.");
+          window.LBApp.showToast("تمت إزالة الجملة من بنك التعبيرات.");
         } else {
           window.LBStorage.savePhrase({
-            storyId: currentStory.id,
-            storyTitleDe: currentStory.titleDe,
             de: sentObj.de,
             ar: sentObj.ar || "",
-            note: sentObj.ruleTitle || ""
+            ruleTag: sentObj.ruleTitle || "",
+            storyId: currentStory ? currentStory.id : "",
+            storyTitle: currentStory ? currentStory.titleDe : ""
           });
           starBtn.classList.add("starred");
           starBtn.textContent = "★";
           if (window.LBSfx) window.LBSfx.playCorrect();
-          window.LBApp.showToast("⭐ تم حفظ الجملة في بنك القوالب والتعبيرات!");
+          window.LBApp.showToast("★ تم حفظ الجملة في بنك التعبيرات (Phrasebook) ✓");
         }
+        window.LBApp.refreshCounters();
       });
     }
+
     const mirrorBar = popup.querySelector("#sentVoiceMirrorBar");
     if (mirrorBar && window.LBLabs && window.LBLabs.wireVoiceMirrorBar) {
       window.LBLabs.wireVoiceMirrorBar(mirrorBar, sentObj.de);
     }
+
     popup.querySelector("#sentCopyBtn").addEventListener("click", async () => {
       const ok = await copyTextReliably(sentObj.de);
       if (ok) window.LBApp.showToast("تم نسخ الجملة الألمانية ✓");
     });
 
-    if (sIdx > 0) {
-      popup.querySelector("#sentPrevBtn").addEventListener("click", () => openSentenceInspector(pIdx, sIdx - 1, null));
-    }
-    if (sIdx < sents.length - 1) {
-      popup.querySelector("#sentNextBtn").addEventListener("click", () => openSentenceInspector(pIdx, sIdx + 1, null));
-    }
+    if (goPrev) popup.querySelector("#sentPrevBtn").addEventListener("click", goPrev);
+    if (goNext) popup.querySelector("#sentNextBtn").addEventListener("click", goNext);
 
-    // Wire optional inline mini-exercise
     if (sentObj.miniExercise) {
       const ex = sentObj.miniExercise;
       const fb = popup.querySelector("#sentMiniExFb");
@@ -963,7 +1266,7 @@ window.LBReader = (function () {
           });
           if (!isOk) btn.classList.add("wrong");
           if (window.LBSfx) { if (isOk) window.LBSfx.playCorrect(); else window.LBSfx.playWrong(); }
-          window.LBStorage.recordGrammarAttempt(sentObj.ruleTitle || "Satzbau", isOk);
+          if (sentObj.ruleTitle) window.LBStorage.recordGrammarAttempt(sentObj.ruleTitle, isOk);
           fb.className = `quiz-feedback show ${isOk ? "ok" : "err"}`;
           fb.textContent = (isOk ? "✓ " : "✕ ") + (ex.feedbackAr || "");
         });
@@ -1645,6 +1948,7 @@ window.LBReader = (function () {
   }
 
   function closeVocabPopup(fromHistory = false) {
+    activeSentNavState = null;
     if (window.LBAudioReader && window.LBAudioReader.stopInlineGerman) window.LBAudioReader.stopInlineGerman();
     if (window.LBLabs && window.LBLabs.cleanupMirrorRecording) window.LBLabs.cleanupMirrorRecording();
     const popup = document.getElementById("vocabPopup");

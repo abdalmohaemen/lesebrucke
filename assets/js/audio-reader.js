@@ -1,4 +1,4 @@
-/* LeseBrücke V14.4 — Flagship German Audio Studio & Blindfold Listening Engine
+/* LeseBrücke V14.5 — Flagship German Audio Studio & Blindfold Listening Engine
    - Ultra-Reliable Dual-Engine Playback:
        1) Offline Microsoft Neural HD MP3 (Florian HD / Seraphina HD / Conrad / Katja) + Millisecond Karaoke
        2) Resilient Web Speech TTS fallback (with Android post-cancel micro-delay & self-calibrating word tracker)
@@ -334,7 +334,7 @@ window.LBAudioReader = (function () {
   }
 
   /* =========================================================
-     BLINDFOLD LISTENING STUDIO ("وضع الاستماع الأعمى" — V14.4)
+     BLINDFOLD LISTENING STUDIO ("وضع الاستماع الأعمى" — V14.5)
      ========================================================= */
   function syncOpenMirrorPopoverIfVisible() {
     const mirPop = document.getElementById("audioMirrorPopover");
@@ -2178,7 +2178,7 @@ window.LBAudioReader = (function () {
   }
 
   /* =========================================================
-     HYBRID HD NEURAL CLIP + INLINE GERMAN SPEAKER (V14.4)
+     HYBRID HD NEURAL CLIP + INLINE GERMAN SPEAKER (V14.5)
      - Automatically plays the studio-pure Florian/Seraphina HD MP3 clip (exact millisecond slice!)
        inside Dictation, Shadowing Mirror, Sentence Inspector & Back-Translation whenever available!
      - Uses a dedicated secondary `clipAudioEl` so main reader playback position is NEVER disturbed!
@@ -2280,8 +2280,17 @@ window.LBAudioReader = (function () {
     const voice = getActiveVoice();
     if (voice) utter.voice = voice;
 
-    const tokens = Array.isArray(opts.tokens) ? opts.tokens : [];
-    const onWord = typeof opts.onWord === "function" ? opts.onWord : null;
+    const wordEls = Array.isArray(opts.wordEls) ? opts.wordEls : [];
+    const tokens = Array.isArray(opts.tokens) && opts.tokens.length
+      ? opts.tokens
+      : wordEls.map((el) => ({
+          text: (el.textContent || "").trim(),
+          start: Number(el.dataset.chStart || 0),
+          end: Number(el.dataset.chEnd || 0)
+        }));
+    const onWord = typeof opts.onWord === "function"
+      ? opts.onWord
+      : (typeof opts.onWordEl === "function" ? (idx) => { if (wordEls[idx]) opts.onWordEl(wordEls[idx]); } : null);
 
     let startedAt = 0;
     let hasBoundary = false;
@@ -2318,6 +2327,7 @@ window.LBAudioReader = (function () {
     utter.onstart = () => {
       if (myId !== inlineSessionId) return;
       startedAt = performance.now();
+      if (typeof opts.onStart === "function") try { opts.onStart(); } catch (e) {}
       if (onWord && tokens.length) onWord(0);
       inlineTimer = setTimeout(() => {
         if (!hasBoundary && myId === inlineSessionId && inlinePlaying) runFallback();
@@ -2373,7 +2383,10 @@ window.LBAudioReader = (function () {
       const targetRate = Math.max(0.5, Math.min(1.5, typeof opts.rate === "number" ? opts.rate : rate));
       const startSec = Math.max(0, (hdClip.startMs - 25) / 1000);
       const endMsLimit = hdClip.endMs + 95;
-      const onWord = typeof opts.onWord === "function" ? opts.onWord : null;
+      const wordEls = Array.isArray(opts.wordEls) ? opts.wordEls : [];
+      const onWord = typeof opts.onWord === "function"
+        ? opts.onWord
+        : (typeof opts.onWordEl === "function" ? (idx) => { if (wordEls[idx]) opts.onWordEl(wordEls[idx]); } : null);
       const clipWords = hdClip.words || [];
 
       const finishHdClip = () => {
@@ -2395,6 +2408,9 @@ window.LBAudioReader = (function () {
           cel.currentTime = startSec;
         } catch (e) {}
         cel.play().then(() => {
+          if (myId === inlineSessionId && inlinePlaying && typeof opts.onStart === "function") {
+            try { opts.onStart(); } catch (e) {}
+          }
           if (myId !== inlineSessionId || !inlinePlaying) {
             try { cel.pause(); } catch (e) {}
             return;

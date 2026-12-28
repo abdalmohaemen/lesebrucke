@@ -143,10 +143,12 @@ window.LBInsights = (function () {
     flushTime();
     const endTs = Date.now();
     const elapsedWallSec = Math.max(1, Math.round((endTs - sessionStartTs) / 1000));
-    const activeSec = Math.max(sessionSeconds, Math.min(elapsedWallSec, 5));
+    const activeSec = sessionSeconds;
+    const minSec = (window.LBStorage && window.LBStorage.MIN_SESSION_SECONDS) || 240;
 
-    if (sessionSeconds < 5 && sessionWordsCount === 0 && sessionQuizzesCount === 0 && sessionStoriesMap.size === 0) {
-      window.LBApp.showToast("الجلسة ما زالت في بدايتها (أقل من 5 ثوانٍ) — اقرأ قليلاً ثم احفظها.");
+    if (activeSec < minSec) {
+      const minMins = Math.round(minSec / 60);
+      window.LBApp.showToast(`⏳ الجلسة الحالية ${formatDurationShort(activeSec)} فقط — تُسجّل الجلسات بدءاً من ${minMins} دقائق فأكثر (وقتك محسوب تلقائياً في الإحصاءات اليومية).`);
       return null;
     }
 
