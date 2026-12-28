@@ -1,6 +1,6 @@
 {
   "schema": "lesebruecke-catalog-v2",
-  "generatedAt": "2026-12-28T01:10:53Z",
+  "generatedAt": "2026-12-28T02:16:27Z",
   "availableVoices": [
     {
       "key": "florian",
@@ -35,7 +35,7 @@
       "isHd": false
     }
   ],
-  "count": 8,
+  "count": 12,
   "stories": [
     {
       "id": "story-01",
@@ -586,6 +586,186 @@
           "timingsUrl": "./content/audio/story-08__katja.timings.json",
           "bytes": 584064,
           "durationMs": 96700
+        }
+      ]
+    },
+    {
+      "id": "story-09",
+      "order": 9,
+      "titleDe": "Warum hören wir besser im Dunkeln?",
+      "titleAr": "لماذا نسمع بشكل أفضل في الظلام؟",
+      "summaryAr": "تجربة علمية بسيطة تفسّر لماذا تصبح الأذن أكثر حدةً عندما نُطفئ الضوء أو نُغمض أعيننا، وكيف يستفيد الدماغ من هذا الهدوء البصري في تعلّم اللغات.",
+      "level": "A2+ → B1",
+      "category": "scientific",
+      "wordCount": 282,
+      "readingTimeMin": 3,
+      "isBuiltIn": false,
+      "storyUrl": "./content/catalog/story-09.json",
+      "hasAudio": true,
+      "audioUrl": "./content/audio/story-09__florian.mp3",
+      "timingsUrl": "./content/audio/story-09__florian.timings.json",
+      "audioBytes": 695808,
+      "durationMs": 115350,
+      "voice": "de-DE-FlorianMultilingualNeural",
+      "voices": [
+        {
+          "key": "florian",
+          "voiceId": "de-DE-FlorianMultilingualNeural",
+          "labelAr": "فلوريان HD (رجالي طبيعي جداً)",
+          "shortAr": "فلوريان HD",
+          "gender": "male",
+          "isHd": true,
+          "audioUrl": "./content/audio/story-09__florian.mp3",
+          "timingsUrl": "./content/audio/story-09__florian.timings.json",
+          "bytes": 695808,
+          "durationMs": 115350
+        },
+        {
+          "key": "seraphina",
+          "voiceId": "de-DE-SeraphinaMultilingualNeural",
+          "labelAr": "سيرافينا HD (نسائي طبيعي جداً)",
+          "shortAr": "سيرافينا HD",
+          "gender": "female",
+          "isHd": true,
+          "audioUrl": "./content/audio/story-09__seraphina.mp3",
+          "timingsUrl": "./content/audio/story-09__seraphina.timings.json",
+          "bytes": 784800,
+          "durationMs": 130163
+        }
+      ]
+    },
+    {
+      "id": "story-10",
+      "order": 10,
+      "titleDe": "Der kleine Fehler vor dem Termin",
+      "titleAr": "الخطأ الصغير قبل الموعد",
+      "summaryAr": "قبل عرض تقديمي مهم في عيادة حديثة، تكتشف نادية خطأً صغيراً في الأرقام وتشعر بالتوتر؛ لكنها تتعلّم كيف تحوّل الموقف المحرج إلى لحظة ثقة واحتراف.",
+      "level": "A2+ → B1",
+      "category": "professional",
+      "wordCount": 244,
+      "readingTimeMin": 3,
+      "isBuiltIn": false,
+      "storyUrl": "./content/catalog/story-10.json",
+      "hasAudio": true,
+      "audioUrl": "./content/audio/story-10__florian.mp3",
+      "timingsUrl": "./content/audio/story-10__florian.timings.json",
+      "audioBytes": 591552,
+      "durationMs": 97975,
+      "voice": "de-DE-FlorianMultilingualNeural",
+      "voices": [
+        {
+          "key": "florian",
+          "voiceId": "de-DE-FlorianMultilingualNeural",
+          "labelAr": "فلوريان HD (رجالي طبيعي جداً)",
+          "shortAr": "فلوريان HD",
+          "gender": "male",
+          "isHd": true,
+          "audioUrl": "./content/audio/story-10__florian.mp3",
+          "timingsUrl": "./content/audio/story-10__florian.timings.json",
+          "bytes": 591552,
+          "durationMs": 97975
+        },
+        {
+          "key": "seraphina",
+          "voiceId": "de-DE-SeraphinaMultilingualNeural",
+          "labelAr": "سيرافينا HD (نسائي طبيعي جداً)",
+          "shortAr": "سيرافينا HD",
+          "gender": "female",
+          "isHd": true,
+          "audioUrl": "./content/audio/story-10__seraphina.mp3",
+          "timingsUrl": "./content/audio/story-10__seraphina.timings.json",
+          "bytes": 667008,
+          "durationMs": 110538
+        }
+      ]
+    },
+    {
+      "id": "story-11",
+      "order": 11,
+      "titleDe": "Die Kunst des langsamen Gehens",
+      "titleAr": "فنّ المشي البطيء",
+      "summaryAr": "في رحلة مشي جبلية مع عمه الحكيم، يكتشف شاب سريع الخطى أن العجلة تسرق المعنى، وأن التمهّل الواعي يفتح باباً أعمق للسلام والحضور.",
+      "level": "A2+ → B1",
+      "category": "philosophical",
+      "wordCount": 275,
+      "readingTimeMin": 3,
+      "isBuiltIn": false,
+      "storyUrl": "./content/catalog/story-11.json",
+      "hasAudio": true,
+      "audioUrl": "./content/audio/story-11__florian.mp3",
+      "timingsUrl": "./content/audio/story-11__florian.timings.json",
+      "audioBytes": 656640,
+      "durationMs": 108824,
+      "voice": "de-DE-FlorianMultilingualNeural",
+      "voices": [
+        {
+          "key": "florian",
+          "voiceId": "de-DE-FlorianMultilingualNeural",
+          "labelAr": "فلوريان HD (رجالي طبيعي جداً)",
+          "shortAr": "فلوريان HD",
+          "gender": "male",
+          "isHd": true,
+          "audioUrl": "./content/audio/story-11__florian.mp3",
+          "timingsUrl": "./content/audio/story-11__florian.timings.json",
+          "bytes": 656640,
+          "durationMs": 108824
+        },
+        {
+          "key": "seraphina",
+          "voiceId": "de-DE-SeraphinaMultilingualNeural",
+          "labelAr": "سيرافينا HD (نسائي طبيعي جداً)",
+          "shortAr": "سيرافينا HD",
+          "gender": "female",
+          "isHd": true,
+          "audioUrl": "./content/audio/story-11__seraphina.mp3",
+          "timingsUrl": "./content/audio/story-11__seraphina.timings.json",
+          "bytes": 735840,
+          "durationMs": 122013
+        }
+      ]
+    },
+    {
+      "id": "story-12",
+      "order": 12,
+      "titleDe": "Die vergessene Seite im Antiquariat",
+      "titleAr": "الصفحة المنسية في مكتبة الكتب القديمة",
+      "summaryAr": "في مكتبة كتب قديمة تفوح منها رائحة الورق والخشب، تقود صفحة منفردة بخط يد قديم قارئةً فضولية إلى حكاية إنسانية دافئة لم تكتمل منذ ثلاثين عاماً.",
+      "level": "B1",
+      "category": "literary",
+      "wordCount": 339,
+      "readingTimeMin": 4,
+      "isBuiltIn": false,
+      "storyUrl": "./content/catalog/story-12.json",
+      "hasAudio": true,
+      "audioUrl": "./content/audio/story-12__florian.mp3",
+      "timingsUrl": "./content/audio/story-12__florian.timings.json",
+      "audioBytes": 816336,
+      "durationMs": 135424,
+      "voice": "de-DE-FlorianMultilingualNeural",
+      "voices": [
+        {
+          "key": "florian",
+          "voiceId": "de-DE-FlorianMultilingualNeural",
+          "labelAr": "فلوريان HD (رجالي طبيعي جداً)",
+          "shortAr": "فلوريان HD",
+          "gender": "male",
+          "isHd": true,
+          "audioUrl": "./content/audio/story-12__florian.mp3",
+          "timingsUrl": "./content/audio/story-12__florian.timings.json",
+          "bytes": 816336,
+          "durationMs": 135424
+        },
+        {
+          "key": "seraphina",
+          "voiceId": "de-DE-SeraphinaMultilingualNeural",
+          "labelAr": "سيرافينا HD (نسائي طبيعي جداً)",
+          "shortAr": "سيرافينا HD",
+          "gender": "female",
+          "isHd": true,
+          "audioUrl": "./content/audio/story-12__seraphina.mp3",
+          "timingsUrl": "./content/audio/story-12__seraphina.timings.json",
+          "bytes": 906768,
+          "durationMs": 150487
         }
       ]
     }
