@@ -1,4 +1,4 @@
-/* LeseBrücke V14.5.2 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
+/* LeseBrücke V14.5.3 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
    - ALL App Shell files (index.html + CSS + JS) are strictly Cache-First from the SAME active CACHE_VERSION!
    - When a new version is deployed to GitHub Pages, the new SW atomically caches EVERY critical file into the
      new cache version (failing install cleanly if offline/interrupted so broken partial caches NEVER activate),
@@ -60,7 +60,8 @@ self.addEventListener("install", (event) => {
       // Strict atomic install: EVERY critical file MUST succeed (no half-baked offline cache!)
       await Promise.all(
         CRITICAL_ASSETS.map(async (relUrl) => {
-          const res = await fetch(new Request(relUrl, { cache: "reload" }));
+          const bustUrl = `${relUrl}${relUrl.includes("?") ? "&" : "?"}_lbv=${encodeURIComponent(CACHE_VERSION)}`;
+          const res = await fetch(new Request(bustUrl, { cache: "no-store" }));
           if (!res || !res.ok) throw new Error("Failed critical precache: " + relUrl);
           await cache.put(relUrl, res.clone());
         })
@@ -68,7 +69,8 @@ self.addEventListener("install", (event) => {
       // Best-effort for icons & version metadata
       await Promise.allSettled(
         OPTIONAL_ASSETS.map(async (relUrl) => {
-          const res = await fetch(new Request(relUrl, { cache: "reload" }));
+          const bustUrl = `${relUrl}${relUrl.includes("?") ? "&" : "?"}_lbv=${encodeURIComponent(CACHE_VERSION)}`;
+          const res = await fetch(new Request(bustUrl, { cache: "no-store" }));
           if (res && res.ok) await cache.put(relUrl, res.clone());
         })
       );
@@ -133,7 +135,7 @@ self.addEventListener("fetch", (event) => {
       caches.open(CACHE_VERSION).then((cache) =>
         cache.match("./index.html").then((cached) => {
           if (cached) return cached;
-          return fetch(req).then((res) => {
+          return fetch(new Request(req.url, { cache: "no-store" })).then((res) => {
             if (res && res.ok) cache.put("./index.html", res.clone());
             return res;
           });
@@ -149,7 +151,7 @@ self.addEventListener("fetch", (event) => {
     caches.open(CACHE_VERSION).then((cache) =>
       cache.match(req, { ignoreSearch: true }).then((cached) => {
         if (cached) return cached;
-        return fetch(req).then((res) => {
+        return fetch(new Request(req.url, { cache: "no-store" })).then((res) => {
           if (res && res.ok) cache.put(req, res.clone());
           return res;
         });
