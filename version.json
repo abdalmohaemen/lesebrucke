@@ -1,8 +1,8 @@
 {
-  "version": "14.5.3",
-  "shortVersion": "V14.5.3",
+  "version": "14.5.4",
+  "shortVersion": "V14.5.4",
   "buildDate": "2026-12-28",
   "channel": "github-pages-pwa",
-  "assetsHash": "d8b7be972c86b637",
+  "assetsHash": "386a31fe385312a5",
   "notesAr": "حل جذري لفتح نافذة الجمل وتحصينها الكامل + منع تعليق كاش المتصفح على GitHub Pages نهائياً (cache-busting مع no-store وupdateViaCache:none وزر تحديث إجباري يمسح كاش الكود فقط دون المساس بالتقدّم)."
 }

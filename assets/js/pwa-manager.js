@@ -2,7 +2,7 @@
    - Works seamlessly on GitHub Pages (HTTPS) & localhost (127.0.0.1)
    - Gracefully degrades with ZERO errors on file:// or exported Standalone single-file HTML! */
 window.LBPwa = (function () {
-  const APP_VERSION = "14.5.3";
+  const APP_VERSION = "14.5.4";
   let swReg = null;
   let waitingWorker = null;
   let deferredInstallPrompt = null;
