@@ -1,4 +1,4 @@
-/* LeseBrücke V14.5.1 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
+/* LeseBrücke V14.5.2 Atomic Service Worker — Zero Split-Brain Caching + Strict Offline Reliability
    - ALL App Shell files (index.html + CSS + JS) are strictly Cache-First from the SAME active CACHE_VERSION!
    - When a new version is deployed to GitHub Pages, the new SW atomically caches EVERY critical file into the
      new cache version (failing install cleanly if offline/interrupted so broken partial caches NEVER activate),
